@@ -1,0 +1,83 @@
+{
+  "format": "akpt-layout",
+  "version": 2,
+  "panels": [
+    {
+      "id": "integration-panel",
+      "name": "Integration Panel",
+      "display": "HEADLESS-1",
+      "edge": "bottom",
+      "height": 44,
+      "launchers": [
+        "org.kde.dolphin.desktop",
+        "org.mozilla.firefox.desktop"
+      ],
+      "regions": [
+        {
+          "id": "left",
+          "name": "Left",
+          "start": 0,
+          "end": 2000,
+          "alignment": "start"
+        },
+        {
+          "id": "center",
+          "name": "Center",
+          "start": 2000,
+          "end": 8000,
+          "alignment": "center"
+        },
+        {
+          "id": "right",
+          "name": "Right",
+          "start": 8000,
+          "end": 10000,
+          "alignment": "end"
+        }
+      ],
+      "elements": [
+        {
+          "id": "menu",
+          "type": "menu",
+          "label": "Application menu",
+          "plugin": "",
+          "region": "left"
+        },
+        {
+          "id": "tasks",
+          "type": "launchers",
+          "label": "Icons-only tasks",
+          "plugin": "",
+          "region": "center"
+        },
+        {
+          "id": "tray",
+          "type": "tray",
+          "label": "System tray",
+          "plugin": "",
+          "region": "right"
+        },
+        {
+          "id": "widget",
+          "type": "widget",
+          "label": "CPU",
+          "plugin": "org.akpt.systemmonitor",
+          "region": "left"
+        },
+        {
+          "id": "clock",
+          "type": "clock",
+          "label": "Clock",
+          "plugin": "",
+          "region": "right"
+        }
+      ],
+      "lengthMode": "percent",
+      "lengthValue": 8000,
+      "alignment": "center",
+      "floatingMargin": 8,
+      "visibility": "always"
+    }
+  ],
+  "groups": []
+}

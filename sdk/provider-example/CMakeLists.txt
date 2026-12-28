@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22)
+project(AkptExample LANGUAGES CXX)
+set(CMAKE_AUTOMOC ON)
+find_package(Qt6 REQUIRED COMPONENTS Core DBus)
+add_executable(akpt-example-provider main.cpp)
+target_link_libraries(akpt-example-provider PRIVATE Qt6::Core Qt6::DBus)

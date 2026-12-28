@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "id": "example.counter",
+  "root": {"type": "row", "spacing": 5, "children": [
+    {"type": "text", "provider": "ext.example", "field": "text"},
+    {"type": "button", "text": "+", "action": "provider", "provider": "ext.example", "target": "increment", "padding": 4, "fill": "accent", "hoverFill": "#777777", "pressedFill": "#444444"},
+    {"type": "button", "text": "Reset", "action": "provider", "provider": "ext.example", "target": "reset"}
+  ]}
+}

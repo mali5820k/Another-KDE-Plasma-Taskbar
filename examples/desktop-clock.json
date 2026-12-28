@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "id": "example.clock",
+  "root": {
+    "type": "row",
+    "padding": 4,
+    "spacing": 8,
+    "radius": 8,
+    "fill": "#292b30",
+    "hoverFill": "#444750",
+    "children": [
+      {"type": "icon", "icon": "clock"},
+      {"type": "column", "spacing": 0, "children": [
+        {"type": "text", "provider": "clock", "field": "text", "fontSize": 14, "color": "#ffffff"},
+        {"type": "text", "provider": "clock", "field": "date", "fontSize": 10, "color": "#b8bbc2"}
+      ]}
+    ]
+  }
+}

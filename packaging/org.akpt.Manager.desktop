@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Another KDE Plasma Taskbar
+Comment=Configure standalone Wayland panels and widgets
+Exec=akpt-manager
+Icon=preferences-desktop-display
+Categories=Settings;DesktopSettings;
+Terminal=false
