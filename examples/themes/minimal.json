@@ -1,0 +1,27 @@
+{
+    "components": {
+        "clock-1": {
+        },
+        "launchers-1": {
+            "closedHover": "brighten",
+            "openHover": "brighten"
+        },
+        "menu-1": {
+        }
+    },
+    "regions": {
+        "center": "#00000000",
+        "left": "#00000000",
+        "right": "#00000000"
+    },
+    "style": {
+        "accent": "#9bc8af",
+        "background": "#ab101518",
+        "borderColor": "#686f80",
+        "borderWidth": 0,
+        "distributed": false,
+        "radius": -1,
+        "slidePopups": true
+    },
+    "version": 1
+}

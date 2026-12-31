@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Another KDE Plasma Taskbar supervisor
+PartOf=graphical-session.target
+StartLimitIntervalSec=30
+StartLimitBurst=5
+
+[Service]
+Type=dbus
+BusName=org.akpt.Supervisor
+ExecStart="%h/.local/bin/akpt-service" --managed
+Restart=on-failure
+RestartSec=2
+RuntimeDirectory=akpt-supervisor
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
+# Panel processes follow their parent via PR_SET_PDEATHSIG. Do not signal
+# unrelated applications launched from the taskbar in the same cgroup.
+KillMode=process
+TimeoutStartSec=5
+TimeoutStopSec=5

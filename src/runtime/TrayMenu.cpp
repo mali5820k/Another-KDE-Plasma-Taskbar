@@ -37,7 +37,13 @@ QVariantList menuItems(const QDBusMessage& reply, int parent) {
         auto label = p.value("label").toString().left(512);
         label.replace("__", "\x1f").remove('_').replace('\x1f', '_');
         const bool submenu = p.value("children-display") == "submenu" || !child.children.isEmpty();
+        // D-Bus menus have no standard quit role. Only recognize explicit
+        // top-level exit actions, never submenus or labels like “Close tab”.
+        const auto verb = label.trimmed().remove('&').toCaseFolded();
+        const bool quit = !parent && !submenu && p.value("toggle-type").toString().isEmpty() &&
+            (verb == "quit" || verb == "exit" || verb == "close" || p.value("icon-name") == "application-exit");
         result.append(QVariantMap{{"id", child.id},
+                                  {"quit", quit},
                                   {"text", label},
                                   {"submenu", submenu},
                                   {"icon", p.value("icon-name").toString()},
@@ -133,6 +139,8 @@ void TrayMenu::select(int index) {
         return;
     }
     auto event = request("Event");
+    if (item.value("quit").toBool())
+        emit quitRequested(service_);
     event << id << "clicked" << QVariant::fromValue(QDBusVariant(0)) << uint(0);
     QDBusConnection::sessionBus().asyncCall(event, 1000);
     clear();

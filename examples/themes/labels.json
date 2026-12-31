@@ -1,0 +1,28 @@
+{
+    "components": {
+        "clock-1": {
+        },
+        "launchers-1": {
+            "displayMode": "icons and names"
+        },
+        "menu-1": {
+        },
+        "tray-1": {
+        }
+    },
+    "regions": {
+        "center": "#00000000",
+        "left": "#00000000",
+        "right": "#00000000"
+    },
+    "style": {
+        "accent": "#a6caff",
+        "background": "#ff202632",
+        "borderColor": "#53647b",
+        "borderWidth": 1,
+        "distributed": false,
+        "radius": -1,
+        "slidePopups": true
+    },
+    "version": 1
+}

@@ -1,0 +1,106 @@
+{
+  "format": "akpt-layout",
+  "version": 2,
+  "panels": [
+    {
+      "id": "monitor",
+      "name": "Vitals",
+      "display": "Primary Display",
+      "edge": "top",
+      "height": 50,
+      "launchers": [
+        "org.kde.dolphin.desktop",
+        "org.mozilla.firefox.desktop",
+        "org.kde.kate.desktop",
+        "org.kde.konsole.desktop"
+      ],
+      "regions": [
+        {
+          "id": "left",
+          "name": "Left",
+          "start": 0,
+          "end": 3100,
+          "alignment": "start"
+        },
+        {
+          "id": "center",
+          "name": "Center",
+          "start": 3100,
+          "end": 6900,
+          "alignment": "center"
+        },
+        {
+          "id": "right",
+          "name": "Right",
+          "start": 6900,
+          "end": 10000,
+          "alignment": "end"
+        }
+      ],
+      "elements": [
+        {
+          "id": "menu",
+          "type": "menu",
+          "label": "Application menu",
+          "plugin": "",
+          "region": "left"
+        },
+        {
+          "id": "vitals",
+          "type": "widget",
+          "label": "CPU and memory",
+          "region": "left",
+          "plugin": "org.akpt.systemmonitor",
+          "presentation": {
+            "type": "text",
+            "provider": "system",
+            "field": "text",
+            "fontSize": 13,
+            "color": "#98eaca"
+          }
+        },
+        {
+          "id": "tasks",
+          "type": "launchers",
+          "label": "Icons-only tasks",
+          "plugin": "",
+          "region": "center"
+        },
+        {
+          "id": "tray",
+          "type": "tray",
+          "label": "System tray",
+          "plugin": "",
+          "region": "right",
+          "options": {
+            "limit": 0
+          }
+        },
+        {
+          "id": "clock",
+          "type": "clock",
+          "label": "Clock",
+          "plugin": "",
+          "region": "right"
+        }
+      ],
+      "lengthMode": "fill",
+      "lengthValue": 10000,
+      "alignment": "center",
+      "floatingMargin": 0,
+      "visibility": "always",
+      "mirrorDisplays": false,
+      "allDisplayTasks": true,
+      "syncTaskOrder": true,
+      "style": {
+        "background": "#ff102628",
+        "accent": "#8bf3c0",
+        "glass": true,
+        "slidePopups": true,
+        "borderWidth": 0,
+        "radius": -1
+      }
+    }
+  ],
+  "groups": []
+}

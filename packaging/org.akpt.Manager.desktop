@@ -1,8 +1,10 @@
 [Desktop Entry]
 Type=Application
 Name=Another KDE Plasma Taskbar
+GenericName=Panel Studio
+Keywords=AKPT;Panel Studio;Taskbar;
 Comment=Configure standalone Wayland panels and widgets
 Exec=akpt-manager
-Icon=preferences-desktop-display
+Icon=org.akpt.Manager
 Categories=Settings;DesktopSettings;
 Terminal=false

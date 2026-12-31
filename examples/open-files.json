@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "id": "example.open-files",
+  "metadata": {"name": "Open Files", "license": "MIT"},
+  "root": {
+    "type": "button",
+    "text": "Open Files",
+    "padding": 6,
+    "hoverFill": "#445460",
+    "action": "sequence",
+    "sequence": {
+      "version": 1,
+      "steps": [
+        {"kind": "delay", "ms": 350},
+        {"kind": "launch", "target": "org.kde.dolphin.desktop"}
+      ]
+    }
+  }
+}

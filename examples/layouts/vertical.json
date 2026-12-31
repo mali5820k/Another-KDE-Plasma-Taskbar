@@ -1,0 +1,94 @@
+{
+  "format": "akpt-layout",
+  "version": 2,
+  "panels": [
+    {
+      "id": "vertical",
+      "name": "Side rail",
+      "display": "Primary Display",
+      "edge": "left",
+      "height": 84,
+      "launchers": [
+        "org.kde.dolphin.desktop",
+        "org.mozilla.firefox.desktop",
+        "org.kde.kate.desktop",
+        "org.kde.konsole.desktop"
+      ],
+      "regions": [
+        {
+          "id": "left",
+          "name": "Left",
+          "start": 0,
+          "end": 1200,
+          "alignment": "start"
+        },
+        {
+          "id": "center",
+          "name": "Center",
+          "start": 1200,
+          "end": 5400,
+          "alignment": "center"
+        },
+        {
+          "id": "right",
+          "name": "Right",
+          "start": 5400,
+          "end": 10000,
+          "alignment": "end"
+        }
+      ],
+      "elements": [
+        {
+          "id": "menu",
+          "type": "menu",
+          "label": "Application menu",
+          "plugin": "",
+          "region": "left"
+        },
+        {
+          "id": "tasks",
+          "type": "launchers",
+          "label": "Icons-only tasks",
+          "plugin": "",
+          "region": "center"
+        },
+        {
+          "id": "tray",
+          "type": "tray",
+          "label": "System tray",
+          "plugin": "",
+          "region": "right",
+          "options": {
+            "limit": 0,
+            "iconSpacing": 5,
+            "iconSize": 16
+          }
+        },
+        {
+          "id": "clock",
+          "type": "clock",
+          "label": "Clock",
+          "plugin": "",
+          "region": "right"
+        }
+      ],
+      "lengthMode": "fill",
+      "lengthValue": 10000,
+      "alignment": "center",
+      "floatingMargin": 0,
+      "visibility": "always",
+      "mirrorDisplays": false,
+      "allDisplayTasks": true,
+      "syncTaskOrder": true,
+      "style": {
+        "background": "#ed242035",
+        "accent": "#d7b5ff",
+        "glass": true,
+        "slidePopups": true,
+        "borderWidth": 0,
+        "radius": -1
+      }
+    }
+  ],
+  "groups": []
+}

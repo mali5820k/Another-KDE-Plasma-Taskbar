@@ -1,0 +1,122 @@
+{
+  "format": "akpt-layout",
+  "version": 2,
+  "panels": [
+    {
+      "id": "labels",
+      "name": "Library",
+      "display": "Primary Display",
+      "edge": "bottom",
+      "height": 50,
+      "launchers": [
+        "org.kde.dolphin.desktop",
+        "org.mozilla.firefox.desktop",
+        "org.kde.kate.desktop"
+      ],
+      "regions": [
+        {
+          "id": "left",
+          "name": "Left",
+          "start": 0,
+          "end": 2000,
+          "alignment": "start"
+        },
+        {
+          "id": "center",
+          "name": "Center",
+          "start": 2000,
+          "end": 6900,
+          "alignment": "center"
+        },
+        {
+          "id": "right",
+          "name": "Right",
+          "start": 6900,
+          "end": 10000,
+          "alignment": "end"
+        }
+      ],
+      "elements": [
+        {
+          "id": "menu",
+          "type": "menu",
+          "label": "Application menu",
+          "plugin": "",
+          "region": "left",
+          "options": {
+            "width": 550,
+            "height": 570,
+            "columns": 1,
+            "rowHeight": 46,
+            "categories": true,
+            "favorites": true,
+            "favoritesLayout": "side",
+            "search": true,
+            "searchBottom": true,
+            "powerMenu": true,
+            "header": {
+              "accountName": true,
+              "accountPicture": true,
+              "initials": true,
+              "pictureSize": 40
+            },
+            "sessionActions": [
+              "lock",
+              "logout",
+              "switchUser",
+              "sleep",
+              "hibernate",
+              "restart",
+              "shutdown"
+            ]
+          }
+        },
+        {
+          "id": "tasks",
+          "type": "launchers",
+          "label": "Icons-only tasks",
+          "plugin": "",
+          "region": "center",
+          "options": {
+            "displayMode": "icons and names"
+          }
+        },
+        {
+          "id": "tray",
+          "type": "tray",
+          "label": "System tray",
+          "plugin": "",
+          "region": "right",
+          "options": {
+            "limit": 0
+          }
+        },
+        {
+          "id": "clock",
+          "type": "clock",
+          "label": "Clock",
+          "plugin": "",
+          "region": "right"
+        }
+      ],
+      "lengthMode": "fill",
+      "lengthValue": 10000,
+      "alignment": "center",
+      "floatingMargin": 0,
+      "visibility": "always",
+      "mirrorDisplays": false,
+      "allDisplayTasks": true,
+      "syncTaskOrder": true,
+      "style": {
+        "background": "#ff202632",
+        "accent": "#a6caff",
+        "glass": false,
+        "slidePopups": true,
+        "borderWidth": 1,
+        "radius": -1,
+        "borderColor": "#53647b"
+      }
+    }
+  ],
+  "groups": []
+}

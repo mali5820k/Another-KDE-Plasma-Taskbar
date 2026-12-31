@@ -22,6 +22,7 @@ signals:
     void ready();
     void failed();
     void dismissed();
+    void quitRequested(const QString& owner);
 private slots:
     void scheduleRefresh();
 

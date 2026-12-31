@@ -4,5 +4,7 @@
     "name": "Example counter",
     "service": "org.akpt.Provider.Example",
     "fields": { "text": "string", "percent": "number (%)" },
-    "actions": ["increment", "reset"]
+    "eventDriven": true,
+    "actions": ["increment", "reset","set"],
+    "argumentTypes": {"increment":"none","reset":"none","set":"integer"}
 }

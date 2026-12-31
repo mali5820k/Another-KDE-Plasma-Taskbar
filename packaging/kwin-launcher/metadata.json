@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Id": "akpt-launcher",
+        "Name": "Another KDE Plasma Taskbar — Launcher shortcut",
+        "Description": "Toggle one application menu on the display under the pointer",
+        "Version": "1.0",
+        "License": "MIT",
+        "EnabledByDefault": false
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

@@ -13,4 +13,4 @@ struct ResolvedRegion {
 };
 
 std::vector<ResolvedRegion> resolveRegions(const Panel& panel, std::uint32_t panelLength);
-}
+} // namespace akpt

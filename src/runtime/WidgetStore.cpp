@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "runtime/WidgetStore.hpp"
 #include <QDir>
+#include "runtime/ActionSequence.hpp"
 #include <QJsonValue>
 #include <QUrl>
 #include <QFile>
@@ -16,11 +17,9 @@ bool validId(const QString& s) {
 }
 QStringList types() {
     return {"row",    "column",    "grid",     "text",  "icon", "button",
-            "spacer", "separator", "progress", "image", "popup"};
+            "spacer", "separator", "progress", "image", "avatar", "popup"};
 }
-bool container(const QString& t) {
-    return t == "row" || t == "column" || t == "grid" || t == "popup";
-}
+bool container(const QString& t) { return t == "row" || t == "column" || t == "grid" || t == "popup"; }
 QVariantMap builtin(QString id) {
     QString provider = id == "org.akpt.battery"         ? "battery"
                        : id == "org.akpt.systemmonitor" ? "system"
@@ -32,16 +31,15 @@ QVariantMap builtin(QString id) {
         const QVariantList lines{QVariantMap{{"type", "text"},
                                              {"provider", "clock"},
                                              {"field", "text"},
-                                             {"format", "HH:mm"},
-                                             {"fontSize", 13},
-                                             {"bold", true},
+                                             {"format", "h:mm:ss AP"},
+                                             {"fontSize", 17},
                                              {"color", "#fafbff"}},
                                  QVariantMap{{"type", "text"},
                                              {"provider", "clock"},
                                              {"field", "date"},
-                                             {"format", "MMM d"},
-                                             {"fontSize", 11},
-                                             {"color", "#c8ced9"}}};
+                                             {"format", "M/d/yy"},
+                                             {"fontSize", 15},
+                                             {"color", "#fafbff"}}};
         return {{"version", 1},
                 {"id", id},
                 {"root", QVariantMap{{"type", "column"}, {"spacing", 0}, {"children", lines}}}};
@@ -72,32 +70,27 @@ WidgetStore::WidgetStore(QObject* p) : QObject(p) {
         emit filesChanged();
         emit changed();
     };
-    connect(&files_, &QFileSystemWatcher::directoryChanged, this, refresh);
-    connect(&files_, &QFileSystemWatcher::fileChanged, this, refresh);
+    files_.observe(refresh);
     watch();
 }
 void WidgetStore::watch() {
     const auto dir = directory();
     const auto parent = QFileInfo(dir).absolutePath();
     const auto configRoot = QFileInfo(parent).absolutePath();
-    if (QDir(parent).exists() && files_.directories().contains(configRoot))
-        files_.removePath(configRoot);
-    if (!QDir(dir).exists()) {
-        const auto closest = QDir(parent).exists() ? parent : configRoot;
-        if (QDir(closest).exists() && !files_.directories().contains(closest))
-            files_.addPath(closest);
-        return;
+    QSet<QString> paths;
+    lastGood_.removeIf([&](auto it) {
+        const QFileInfo file(dir + "/" + it.key() + ".json");
+        return !file.isFile() || file.isSymLink();
+    });
+    QDir folder(dir);
+    if (folder.exists()) {
+        paths.insert(dir);
+        for (const auto& file : folder.entryList({"*.json"}, QDir::Files | QDir::NoSymLinks))
+            paths.insert(folder.filePath(file));
+    } else {
+        paths.insert(QDir(parent).exists() ? parent : configRoot);
     }
-    if (files_.directories().contains(parent))
-        files_.removePath(parent);
-    if (!files_.directories().contains(dir))
-        files_.addPath(dir);
-    const auto watched = files_.files();
-    for (const auto& file : QDir(dir).entryList({"*.json"}, QDir::Files | QDir::NoSymLinks)) {
-        const auto path = dir + "/" + file;
-        if (!watched.contains(path))
-            files_.addPath(path);
-    }
+    files_.setPaths(paths);
 }
 void WidgetStore::commit(const QVariantMap& next) {
     if (document_ != next) {
@@ -134,17 +127,29 @@ QString WidgetStore::directory() const {
 }
 QStringList WidgetStore::ids() const {
     QStringList out = {"org.akpt.clock", "org.akpt.battery", "org.akpt.systemmonitor"};
-    for (auto f : QDir(directory()).entryList({"*.json"}, QDir::Files)) {
+    for (auto f : QDir(directory()).entryList({"*.json"}, QDir::Files | QDir::NoSymLinks)) {
         f.chop(5);
-        if (validId(f) && !out.contains(f))
+        if (validId(f) && !out.contains(f) && !load(f).isEmpty())
             out.append(f);
     }
     return out;
 }
+QVariantMap WidgetStore::previous(const QString& id) const {
+    if (!validId(id))
+        return {};
+    QFile file(directory() + "/" + id + ".previous");
+    if (QFileInfo(file).isSymLink() || !QFileInfo(file).isFile() || !file.open(QIODevice::ReadOnly) || file.size() > 256 * 1024)
+        return {};
+    const auto doc = QJsonDocument::fromJson(file.readAll()).toVariant().toMap();
+    return doc.value("id") == id && validate(doc) ? doc : QVariantMap{};
+}
+QVariantMap WidgetStore::factory(const QString& id) const { return builtin(id); }
 QVariantMap WidgetStore::load(const QString& id) const {
     if (!validId(id))
         return {};
     QFile f(directory() + "/" + id + ".json");
+    if (QFileInfo(f).isSymLink())
+        return {};
     if (!f.exists())
         return builtin(id);
     if (!QFileInfo(f).isFile() || !f.open(QIODevice::ReadOnly))
@@ -153,6 +158,21 @@ QVariantMap WidgetStore::load(const QString& id) const {
         return {};
     auto m = QJsonDocument::fromJson(f.readAll()).toVariant().toMap();
     return m.value("id") == id && validate(m) ? m : QVariantMap{};
+}
+// Only running panels may keep rendering through an incomplete file edit.
+// Editors and compare-before-write checks must always see the disk version.
+QVariantMap WidgetStore::runtimeDocument(const QString& id) {
+    if (!validId(id))
+        return {};
+    const QFileInfo file(directory() + "/" + id + ".json");
+    if (file.isSymLink() || !file.isFile()) {
+        lastGood_.remove(id);
+        return builtin(id);
+    }
+    const auto current = load(id);
+    if (!current.isEmpty())
+        lastGood_.insert(id, current);
+    return lastGood_.value(id, builtin(id));
 }
 bool WidgetStore::fail(const QString& s) {
     error_ = s;
@@ -185,6 +205,34 @@ bool WidgetStore::create(const QString& id) {
     emit changed();
     return true;
 }
+bool WidgetStore::validRoot(const QVariantMap& root) {
+    return validate({{"id", "instance"}, {"version", 1}, {"root", root}}) &&
+           QJsonDocument::fromVariant(root).toJson(QJsonDocument::Compact).size() <= 256 * 1024;
+}
+
+bool WidgetStore::editRoot(const QVariantMap& root) {
+    if (!validRoot(root))
+        return fail("Invalid component");
+    document_ = {{"id", "instance"}, {"version", 1}, {"root", root}};
+    undo_.clear();
+    redo_.clear();
+    error_.clear();
+    emit changed();
+    return true;
+}
+
+bool WidgetStore::publish(const QString& id, const QVariantMap& root, const QVariantMap& expected) {
+    if (!validId(id) || !validRoot(root) || (expected.isEmpty() && ids().contains(id)))
+        return fail("Choose a unique widget name using letters, numbers, dots or hyphens");
+    if (!expected.isEmpty() && expected.value("id") != id)
+        return fail("Template identity changed");
+    auto candidate = expected;
+    candidate.insert("id", id);
+    candidate.insert("version", 1);
+    candidate.insert("root", root);
+    return saveDocument(candidate, expected, SaveMode::ReplaceDraft);
+}
+
 bool WidgetStore::validate(const QVariantMap& doc, QString* err) {
     auto reject = [&](const QString& why) {
         if (err)
@@ -204,12 +252,25 @@ bool WidgetStore::validate(const QVariantMap& doc, QString* err) {
         if (node.contains("children") &&
             (!container(type) || node.value("children").typeId() != QMetaType::QVariantList))
             return reject(type + " cannot contain these children");
+        if (node.contains("menuType") && (type != "popup" ||
+            !QStringList{"custom", "applications", "session", "shared"}.contains(node.value("menuType").toString())))
+            return reject("Unknown menu type");
+        if (node.contains("menuId") && (type != "popup" || !validId(node.value("menuId").toString())))
+            return reject("Invalid shared menu");
+        if (node.contains("trigger") &&
+            !QStringList{"click", "secondary", "double", "keyboard"}.contains(node.value("trigger").toString()))
+            return reject("Unsupported activation gesture");
         const auto action = node.value("action").toString();
-        if (!action.isEmpty() && action != "launch" && action != "provider" && action != "none")
+        if (action == "sequence" || node.contains("sequence")) {
+            const auto issue = ActionSequence::validate(node.value("sequence").toMap());
+            if (type != "button" || !issue.isEmpty())
+                return reject(issue.isEmpty() ? "Only buttons can run sequences" : issue);
+        }
+        if (!action.isEmpty() && action != "sequence" && action != "launch" && action != "provider" && action != "none")
             return reject("Unknown action: " + action);
-        for (const auto key :
-             {"text", "hint", "target", "provider", "field", "argument", "icon", "source", "action", "format",
-              "fontFamily", "color", "fill", "hoverFill", "pressedFill", "borderColor"}) {
+        for (const auto key : {"actionProvider", "fallback", "text", "hint", "target", "provider", "field",
+                               "argument", "icon", "source", "action", "format", "fontFamily", "color", "fill",
+                               "hoverFill", "pressedFill", "borderColor", "cellFill", "cellBorderColor", "studioName", "backgroundImage"}) {
             if (!node.contains(key))
                 continue;
             if (node.value(key).typeId() != QMetaType::QString || node.value(key).toString().size() > 4096)
@@ -217,17 +278,31 @@ bool WidgetStore::validate(const QVariantMap& doc, QString* err) {
         }
         if (node.value("argument").toString().size() > 1024)
             return reject("Action argument exceeds 1024 characters");
-        for (const auto key : {"animate", "hideUnavailable", "bold"})
+        for (const auto key : {"reducedMotion", "animate", "hideUnavailable", "bold", "hidden", "clipChildren", "hitTest", "locked", "snap", "accountPicture"})
             if (node.contains(key) && node.value(key).typeId() != QMetaType::Bool)
                 return reject(QString("Expected checkbox: ") + key);
+        if (!node.value("backgroundImage").toString().isEmpty()) {
+            const QUrl background(node.value("backgroundImage").toString());
+            if (!background.isLocalFile() || !background.host().isEmpty() || !QDir::isAbsolutePath(background.toLocalFile()) ||
+                !QStringList{"png", "jpg", "jpeg", "webp", "gif"}.contains(QFileInfo(background.toLocalFile()).suffix().toLower()))
+                return reject("Choose a local PNG, GIF, JPEG or WebP background");
+        }
+        if (node.contains("backgroundFit") && !QStringList{"cover", "fit", "stretch", "tile"}.contains(node.value("backgroundFit").toString()))
+            return reject("Unknown background size");
+        const int z = QJsonValue::fromVariant(node.value("zIndex", 0)).toInt(101);
+        if (z < -100 || z > 100)
+            return reject("Layer index must be between -100 and 100");
         const QUrl url(node.value("source").toString());
         if (!url.isEmpty() &&
             (!url.isLocalFile() || !url.host().isEmpty() || !QDir::isAbsolutePath(url.toLocalFile())))
             return reject("Images must use an absolute local file URL");
         static const QMap<QString, QPair<int, int>> ranges = {
-            {"width", {0, 4096}},    {"height", {0, 4096}},    {"size", {1, 1024}},         {"fontSize", {8, 96}},
-            {"columns", {1, 12}},    {"padding", {0, 32}},     {"radius", {0, 32}},         {"spacing", {0, 128}},
-            {"duration", {0, 2000}}, {"borderWidth", {0, 16}}, {"opacityPercent", {0, 100}}};
+            {"width", {0, 4096}},        {"height", {0, 4096}}, {"size", {1, 1024}},     {"fontSize", {8, 96}},
+            {"columns", {1, 12}},        {"padding", {0, 32}},  {"radius", {0, 32}},     {"spacing", {0, 128}},
+            {"margin", {0, 64}},         {"weight", {1, 100}},  {"duration", {0, 2000}}, {"borderWidth", {0, 16}},
+            {"positionX", {0, 10000}}, {"positionY", {0, 10000}}, {"backgroundAnchor", {0, 8}}, {"backgroundOpacity", {0, 100}}, {"cellWidth", {0, 1024}}, {"cellHeight", {0, 1024}}, {"cellBorderWidth", {0, 16}},
+            {"rowSpacing", {0, 128}}, {"columnSpacing", {0, 128}}, {"cellRadius", {0, 64}},
+            {"opacityPercent", {0, 100}}};
         for (auto it = ranges.cbegin(); it != ranges.cend(); ++it) {
             if (!node.contains(it.key()))
                 continue;
@@ -236,6 +311,51 @@ bool WidgetStore::validate(const QVariantMap& doc, QString* err) {
                 return reject(
                     QString("%1 must be between %2 and %3").arg(it.key()).arg(it->first).arg(it->second));
         }
+        if (node.contains("placement") && !QStringList{"flow", "anchored", "free"}.contains(node.value("placement").toString()))
+            return reject("Invalid placement");
+        if (node.contains("alignment") &&
+            !QStringList{"start", "center", "end"}.contains(node.value("alignment").toString()))
+            return reject("Invalid alignment");
+        for (const auto key : {"widthMode", "heightMode"})
+            if (node.contains(key) && !QStringList{"fit", "fill", "fixed"}.contains(node.value(key).toString()))
+                return reject("Invalid size mode");
+        if (node.contains("easing") &&
+            !QStringList{"linear", "soft", "out"}.contains(node.value("easing").toString()))
+            return reject("Unknown transition easing");
+        if (node.contains("states") && node.value("states").typeId() != QMetaType::QVariantMap)
+            return reject("Visual states must be an object");
+        const auto states = node.value("states").toMap();
+        for (auto state = states.cbegin(); state != states.cend(); ++state) {
+            if (!QStringList{"pressed", "hover", "running", "active", "focused", "attention", "disabled"}.contains(
+                    state.key()) ||
+                state->typeId() != QMetaType::QVariantMap)
+                return reject("Unknown visual state");
+            const auto props = state->toMap();
+            for (auto prop = props.cbegin(); prop != props.cend(); ++prop) {
+                const auto& key = prop.key();
+                if (key == "fill" || key == "borderColor" || key == "color") {
+                    if (prop->typeId() != QMetaType::QString ||
+                        !QRegularExpression("^(transparent|#[a-fA-F0-9]{6}([a-fA-F0-9]{2})?)$")
+                             .match(prop->toString())
+                             .hasMatch())
+                        return reject("Invalid state color");
+                } else {
+                    if (key == "offsetX" || key == "offsetY") {
+                        const auto value = QJsonValue::fromVariant(*prop).toInt(1000);
+                        if (value < -128 || value > 128)
+                            return reject("Invalid offset");
+                        continue;
+                    }
+                    if (key != "radius" && key != "opacityPercent" && key != "borderWidth" &&
+                        key != "scalePercent")
+                        return reject("Unknown state property");
+                    auto bounds = key == "scalePercent" ? qMakePair(25, 200) : ranges.value(key);
+                    const auto value = QJsonValue::fromVariant(*prop).toInt(-1);
+                    if (value < bounds.first || value > bounds.second)
+                        return reject("Invalid state value");
+                }
+            }
+        }
         for (const auto& child : node.value("children").toList())
             if (!check(child.toMap(), depth + 1))
                 return false;
@@ -243,11 +363,11 @@ bool WidgetStore::validate(const QVariantMap& doc, QString* err) {
     };
     return check(doc.value("root").toMap(), 0);
 }
-bool WidgetStore::write(const QString& path) {
+bool WidgetStore::write(const QString& path, const QVariantMap& candidate) {
     QString reason;
-    if (!validate(document_, &reason))
+    if (!validate(candidate, &reason))
         return fail(reason);
-    const auto bytes = QJsonDocument::fromVariant(document_).toJson();
+    const auto bytes = QJsonDocument::fromVariant(candidate).toJson();
     if (bytes.size() > 256 * 1024)
         return fail("Widget exceeds 256 KiB");
     QSaveFile file(path);
@@ -258,18 +378,37 @@ bool WidgetStore::write(const QString& path) {
 }
 
 bool WidgetStore::save() {
-    const auto id = document_.value("id").toString();
+    return saveDocument(document_, saved_, SaveMode::CurrentDraft);
+}
+
+// Publishing and installing can target a different widget from the open draft.
+// Keep its history and baseline intact until the replacement has committed.
+bool WidgetStore::saveDocument(const QVariantMap& candidate, const QVariantMap& expected, SaveMode mode) {
+    const auto id = candidate.value("id").toString();
     if (!validId(id) || !QDir().mkpath(directory()))
         return fail("Invalid ID or widget directory");
     const auto path = directory() + "/" + id + ".json";
     QLockFile lock(path + ".lock");
     if (!lock.tryLock(100))
         return fail("Widget is busy");
-    if (load(id) != saved_ || (saved_.isEmpty() && QFile::exists(path)))
+    if (QFileInfo(path).isSymLink() || load(id) != expected || (expected.isEmpty() && QFile::exists(path)))
         return fail("Widget changed on disk. Export your edits or reload before saving.");
-    if (!write(path))
+    if (!expected.isEmpty() && expected != candidate) {
+        // Keep the last validated revision under the same lock as publication.
+        const auto bytes = QJsonDocument::fromVariant(expected).toJson(QJsonDocument::Compact);
+        QSaveFile previousFile(path.chopped(5) + ".previous");
+        if (!previousFile.open(QIODevice::WriteOnly) || previousFile.write(bytes) != bytes.size() ||
+            !previousFile.commit())
+            return fail("Could not preserve the previous template");
+    }
+    if (!write(path, candidate))
         return false;
-    saved_ = document_;
+    if (mode == SaveMode::ReplaceDraft) {
+        document_ = candidate;
+        undo_.clear();
+        redo_.clear();
+    }
+    saved_ = candidate;
     watch();
     ++revision_;
     emit filesChanged();
@@ -279,10 +418,13 @@ bool WidgetStore::save() {
 
 bool WidgetStore::importWidget(const QUrl& url, const QString& newId) {
     QFile file(url.toLocalFile());
-    if (!url.isLocalFile() || !url.host().isEmpty() || !QFileInfo(file).isFile() ||
+    if (!url.isLocalFile() || !url.host().isEmpty() || QFileInfo(file).isSymLink() || !QFileInfo(file).isFile() ||
         !file.open(QIODevice::ReadOnly) || file.size() > 256 * 1024)
         return fail("Choose a local JSON file up to 256 KiB");
-    auto candidate = QJsonDocument::fromJson(file.read(256 * 1024 + 1)).toVariant().toMap();
+    QJsonParseError parse;
+    auto candidate = QJsonDocument::fromJson(file.read(256 * 1024 + 1), &parse).toVariant().toMap();
+    if (parse.error != QJsonParseError::NoError)
+        return fail(QString("Invalid JSON at byte %1. %2").arg(parse.offset).arg(parse.errorString()));
     QString reason;
     if (!validate(candidate, &reason))
         return fail(reason);
@@ -307,7 +449,7 @@ bool WidgetStore::exportWidget(const QUrl& url) {
         return fail("Choose a local .json file");
     if (QFile::exists(path))
         return fail("Choose a new filename to avoid overwriting existing data");
-    if (!write(path))
+    if (!write(path, document_))
         return false;
     emit changed();
     return true;
@@ -392,6 +534,4 @@ bool WidgetStore::setNode(const QString& path, const QVariantMap& props) {
 bool WidgetStore::addNode(const QString& path, const QString& type) {
     return mutate(path, {{"type", type}, {"text", type == "text" ? "Text" : ""}}, false, true);
 }
-bool WidgetStore::removeNode(const QString& path) {
-    return mutate(path, {}, true, false);
-}
+bool WidgetStore::removeNode(const QString& path) { return mutate(path, {}, true, false); }

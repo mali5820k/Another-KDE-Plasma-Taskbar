@@ -1,460 +1,454 @@
 // SPDX-License-Identifier: MIT
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "Presentation.js" as Presentation
 import QtQuick.Window
 
 Window {
     id: panelWindow
-    readonly property var panelModel: panelController.panel
+    required property var panelController
+    required property var desktopStatus
+    required property var widgetStore
+    required property var sequenceRunner
+    required property bool previewWindow
+    required property var appearance
+
+    // Each panel owns its popup surfaces. Delegates share these instances.
+    readonly property alias calendarMenu: calendarPopup
+    readonly property alias calendarView: calendar
+    readonly property alias launcherActions: menuActions
+    readonly property alias overflowMenu: overflow
+    readonly property alias taskActions: taskMenu
+    readonly property alias windowChoices: windowPicker
+    readonly property alias pinDialog: pinReview
+    readonly property alias visibilityMenu: trayVisibility
+    readonly property var panelModel: panelWindow.panelController.structure
     visible: false
     color: "transparent"
     flags: Qt.FramelessWindowHint
-    readonly property color accent: panelModel.style.accent || appearance.accent
+    readonly property color accent: panelModel.style.accent || panelWindow.appearance.accent
     readonly property bool vertical: panelModel.edge === "left" || panelModel.edge === "right"
+    function colorsFor(options) {
+        return Presentation.popupColors(panelModel.style, options, accent);
+    }
+    readonly property var colors: colorsFor({})
+    readonly property var trayColors: colorsFor(statusOptions)
     readonly property int panelThickness: panelModel.height || 44
+    readonly property int highlightSpan: Presentation.highlightSpan(panelThickness)
     readonly property int itemSize: Math.max(22, Math.min(42, panelThickness - 10))
     readonly property int itemGap: Math.max(3, Math.round(panelThickness * 0.09))
 
+    readonly property alias hoverSurface: windowList
+    readonly property var dismissSurface: dismissLayer
+    property bool reloadingIcons: false
+    property var openFlyout: null
+    readonly property alias hintSurface: hintWindow
+    property var collapsed: panelWindow.desktopStatus.collapsed
+    Window {
+        id: hintWindow
+        property Item owner
+        onOwnerChanged: if (!owner) {
+            showHint.stop();
+            hide();
+        }
+        transientParent: null
+        objectName: "akpt-hint"
+        flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus
+        color: "transparent"
+        property point origin
+        Rectangle {
+            objectName: "hintBackground"
+            anchors.fill: parent
+            radius: 6
+            color: panelWindow.trayColors.background
+        }
+        Label {
+            id: hintText
+            objectName: "hintText"
+            anchors.centerIn: parent
+            color: panelWindow.trayColors.text
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            width: Math.min(340, implicitWidth)
+        }
+        Timer {
+            id: showHint
+            interval: 350
+            onTriggered: if (!panelWindow.openFlyout && hintText.text)
+                panelWindow.panelController.showFlyout(hintWindow, hintWindow.origin, hintText.width + 22, 34)
+        }
+    }
+    function widgetHint(owner, text) {
+        if (!text && hintWindow.owner !== owner)
+            return;
+        showHint.stop();
+        hintWindow.hide();
+        hintWindow.owner = text ? owner : null;
+        if (text && !openFlyout) {
+            hintText.text = text;
+            hintWindow.origin = owner.mapToItem(contentItem, 0, 0);
+            showHint.restart();
+        }
+    }
+    Timer {
+        id: quitHintTimeout
+        interval: 3500
+        onTriggered: panelWindow.widgetHint(desktopButton, "")
+    }
+    function reviewSequence(source, sequence) {
+        if (panelWindow.previewWindow || !panelWindow.sequenceRunner.prepare(sequence))
+            return;
+        const anchor = widgetPopup.visible ? widgetPopup.origin : source.mapToItem(contentItem, 0, 0);
+        reviewScroll.contentItem.contentY = 0;
+        sequenceReview.openAt(anchor, 410, Math.min(480, 152 + panelWindow.sequenceRunner.review.length * 52));
+    }
+    PanelFlyout {
+        panel: panelWindow
+        id: sequenceReview
+        onRetreatingChanged: if (retreating) panelWindow.sequenceRunner.cancel()
+        objectName: "akpt-sequence"
+        onVisibleChanged: if (!visible)
+            panelWindow.sequenceRunner.cancel()
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 16
+            spacing: 9
+            Label {
+                text: "Action sequence"
+                font.pixelSize: 18
+                font.bold: true
+                color: sequenceReview.colors.text
+            }
+            Label {
+                text: panelWindow.sequenceRunner.status
+                color: sequenceReview.colors.muted
+            }
+            ScrollView {
+                id: reviewScroll
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                contentWidth: availableWidth
+                Column {
+                    width: reviewScroll.availableWidth
+                    spacing: 8
+                    Repeater {
+                        model: panelWindow.sequenceRunner.review
+                        Label {
+                            required property int index
+                            required property string modelData
+                            width: parent.width
+                            textFormat: Text.PlainText
+                            text: (index + 1) + ".  " + modelData
+                            color: sequenceReview.colors.text
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                StudioButton {
+                    text: panelWindow.sequenceRunner.ready || panelWindow.sequenceRunner.running ? "Cancel" : "Close"
+                    onClicked: sequenceReview.dismiss()
+                }
+                StudioButton {
+                    objectName: "approveSequence"
+                    visible: panelWindow.sequenceRunner.ready
+                    text: "Run once"
+                    primary: true
+                    onClicked: panelWindow.sequenceRunner.runOnce()
+                }
+            }
+        }
+    }
+    readonly property var sessionBackend: panelWindow.previewWindow ? null : panelWindow.desktopStatus
+    function showWidgetPopup(source, definition) {
+        if (panelWindow.previewWindow) return;
+        widgetPopup.origin = source.mapToItem(contentItem, 0, 0);
+        popupWidget.open(definition);
+        widgetPopup.openAt(widgetPopup.origin, 360, 420);
+    }
+    property var departingFlyout: null
+    readonly property bool menuVisible: !!openFlyout || !!departingFlyout?.visible
+    onMenuVisibleChanged: panelController.setMenuVisible(menuVisible)
+    function releaseFlyout(target) {
+        if (!target || openFlyout !== target) return;
+        departingFlyout = target.visible ? target : null;
+        dismissLayer.hide();
+        openFlyout = null;
+        clearDismissLayer.restart();
+    }
+    function displayFlyout(target, point, w, h) {
+        // Finish an interrupted exit before reusing a surface or switching menus.
+        if (departingFlyout) {
+            if (departingFlyout === target && target.visible)
+                target.reopen();
+            else
+                departingFlyout.hide();
+            departingFlyout = null;
+        }
+        windowList.delay.cancel();
+        windowList.hide();
+        hintWindow.hide();
+        showHint.stop();
+        if (openFlyout && openFlyout !== target)
+            openFlyout.hide();
+        clearDismissLayer.stop();
+        if (!dismissLayer)
+            dismissLayer = dismissComponent.createObject(panelWindow);
+        if (!openFlyout)
+            panelWindow.panelController.prepareDismissLayer(dismissLayer);
+        openFlyout = target;
+        panelWindow.panelController.showFlyout(target, point, w, h);
+    }
+    // Release the full-output Wayland backing store once popup switching settles.
+    property var dismissLayer: null
+    Timer {
+        id: clearDismissLayer
+        interval: 900
+        onTriggered: if (panelWindow.dismissLayer && !panelWindow.openFlyout) {
+            panelWindow.dismissLayer.destroy();
+            panelWindow.dismissLayer = null;
+        }
+    }
+    Component {
+        id: dismissComponent
+        Window {
+            transientParent: null
+            objectName: "dismissLayer"
+            visible: false
+            flags: Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
+            color: "transparent"
+            MouseArea {
+                objectName: "dismissArea"
+                anchors.fill: parent
+                acceptedButtons: Qt.AllButtons
+                onPressed: panelWindow.openFlyout?.dismiss()
+            }
+        }
+    }
+    Connections {
+        target: panelWindow.openFlyout
+        function onVisibleChanged() {
+            if (!panelWindow.openFlyout?.visible) {
+                panelWindow.releaseFlyout(panelWindow.openFlyout);
+            }
+        }
+    }
     function showApplicationMenu(anchorItem) {
-        if (applicationMenu.visible) { applicationMenu.hide(); return }
-        applicationSearch.clear()
-        applicationMenu.updateFilter()
-        panelController.showFlyout(applicationMenu, anchorItem.mapToItem(panelWindow.contentItem, 0, 0))
-        applicationSearch.forceActiveFocus()
+        if (openFlyout === applicationMenu) {
+            applicationMenu.dismiss();
+            return;
+        }
+        applicationMenu.sourceId = anchorItem.element?.id || "";
+        launcher.reset();
+        displayFlyout(applicationMenu, anchorItem.mapToItem(panelWindow.contentItem, 0, 0), launcher.implicitWidth, launcher.implicitHeight);
+        launcher.reset();
     }
 
     Rectangle {
         anchors.fill: parent
-        color: panelModel.style.background
-        border.color: "#686f80"
-        border.width: 1
-        radius: panelModel.style.radius >= 0 ? panelModel.style.radius : panelModel.floatingMargin > 0 ? Math.min(14, panelThickness / 3) : 0
+        visible: !panelWindow.panelModel.style.distributed
+        PanelArtwork { inputRoot: parent.parent; style: panelWindow.panelModel.style }
+        color: panelWindow.panelModel.style.background
+        PanelGlass { id: glass; base: panelWindow.panelModel.style.background; verticalPanel: panelWindow.vertical }
+        gradient: panelWindow.panelModel.style.glass ? glass : null
+        border.color: panelWindow.panelModel.style.borderColor
+        border.width: panelWindow.panelModel.style.borderWidth
+        radius: panelWindow.panelController.docked ? 0 : panelWindow.panelModel.style.radius >= 0 ? panelWindow.panelModel.style.radius : panelWindow.panelModel.floatingMargin > 0 ? Math.min(14, panelWindow.panelThickness / 3) : 0
     }
 
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.RightButton
         onClicked: mouse => {
-            runtimeMenu.x = mouse.x
-            runtimeMenu.y = mouse.y
-            runtimeMenu.open()
+            runtimeMenu.openAt(Qt.point(mouse.x, mouse.y), 268, 118);
         }
     }
 
     HoverHandler {
         id: panelHover
     }
-    readonly property bool interacting: panelHover.hovered || trayPopup.visible || applicationMenu.visible || taskMenu.visible
-                                         || runtimeMenu.visible || applicationActionMenu.visible
-    onInteractingChanged: panelController.setHovered(interacting)
+    readonly property bool interacting: panelHover.hovered || windowList.visible || trayPopup.visible || applicationMenu.visible || taskMenu.visible || !!openFlyout || overflow.visible || runtimeMenu.visible || applicationActionMenu.visible
+    onInteractingChanged: panelWindow.panelController.setHovered(interacting)
     Connections {
-        target: panelController
-        function onMenuRequested() { panelWindow.showApplicationMenu(panelWindow.contentItem) }
-        function onPanelChanged() { contents.remeasure() }
+        target: panelWindow.panelController
+        function onBackgroundQuitResult(error: string) {
+            if (error && !panelWindow.openFlyout) {
+                panelWindow.widgetHint(desktopButton, error);
+                quitHintTimeout.restart();
+            }
+        }
+        function onIconThemeChanged() {
+            panelWindow.reloadingIcons = true;
+            Qt.callLater(() => panelWindow.reloadingIcons = false);
+        }
+        function onMenuRequested() {
+            panelWindow.showApplicationMenu(panelWindow.contentItem);
+        }
+        function onStructureChanged() {
+            widgetPopup.dismiss();
+            contents.remeasure();
+        }
     }
 
-    Item {
+    readonly property var statusOptions: panelModel.elements.find(e => e.type === "tray")?.options || ({})
+    readonly property int desktopExtent: Presentation.desktopExtent(panelThickness)
+    readonly property bool desktopEnabled: panelModel.elements.some(e => e.type === "tray" && e.options.desktop !== false)
+    ToolButton {
+        id: desktopButton
+        objectName: "showDesktop"
+        hoverEnabled: true
+        readonly property real light: Presentation.statusBrightness(panelWindow.statusOptions, hovered)
+        visible: panelWindow.desktopEnabled
+        enabled: panelWindow.panelController.nativeTasksAvailable && !panelWindow.previewWindow
+        Accessible.name: panelWindow.panelController.showingDesktop ? "Restore windows" : "Show desktop"
+        width: panelWindow.vertical ? parent.width : panelWindow.desktopExtent
+        height: panelWindow.vertical ? panelWindow.desktopExtent : parent.height
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        onClicked: panelWindow.panelController.toggleDesktop()
+        background: Rectangle {
+            anchors.centerIn: parent
+            width: panelWindow.vertical ? panelWindow.highlightSpan : parent.width - 2 * Presentation.endInset
+            height: panelWindow.vertical ? parent.height - 2 * Presentation.endInset : panelWindow.highlightSpan
+            radius: Presentation.statusRadius(panelWindow.statusOptions)
+            color: Presentation.statusHoverColor(panelWindow.statusOptions, desktopButton.hovered, desktopButton.down, desktopButton.visualFocus)
+        }
+        contentItem: Item {
+            Rectangle {
+                anchors.centerIn: parent
+                width: Presentation.desktopDiameter(panelWindow.panelThickness)
+                height: width
+                radius: width / 2
+                border.color: Qt.tint("#edf2f4", Qt.alpha("white", desktopButton.light))
+                border.width: Math.max(2, Math.round(width / 8)) + desktopButton.light
+                color: panelWindow.panelController.showingDesktop ? panelWindow.accent : "transparent"
+            }
+        }
+    }
+
+    PanelRegions {
         id: contents
-        z: 2
-        anchors.fill: parent
-        anchors.margins: Math.max(3, Math.round(panelThickness * 0.10))
-        clip: true
-
-        function regionElements(regionId) {
-            return panelModel.elements.filter(element => element.regionId === regionId)
-        }
-
-        function remeasure() { measureTimer.restart() }
-
-        Timer {
-            id: measureTimer
-            interval: 0
-            onTriggered: {
-                var extent = contents.anchors.margins * 2
-                for (var i = 0; i < regionRepeater.count; ++i) {
-                    var item = regionRepeater.itemAt(i)
-                    if (item && item.modelData.end > item.modelData.start) extent = Math.max(extent, contents.anchors.margins * 2 + item.usedExtent * 10000 / (item.modelData.end - item.modelData.start))
-                }
-                panelController.updateContentExtent(Math.ceil(extent))
-            }
-        }
-
-        Repeater {
-            id: regionRepeater
-            model: panelModel.regions
-            delegate: Flickable {
-                id: regionItem
-                contentWidth: panelWindow.vertical ? width : Math.max(width, usedExtent)
-                contentHeight: panelWindow.vertical ? Math.max(height, usedExtent) : height
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.horizontal: ScrollBar { policy: regionItem.contentWidth > regionItem.width ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
-                ScrollBar.vertical: ScrollBar { policy: regionItem.contentHeight > regionItem.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
-                required property var modelData
-                function gap(repeater, available) {
-                    if (modelData.alignment !== "stretch" || repeater.count < 2 || panelModel.lengthMode === "fit")
-                        return panelWindow.itemGap
-                    let sum = 0
-                    for (let i=0; i<repeater.count; ++i) {
-                        const item=repeater.itemAt(i)
-                        if (item) sum += panelWindow.vertical ? item.implicitHeight : item.implicitWidth
-                    }
-                    return Math.max(panelWindow.itemGap, (available-sum)/(repeater.count-1))
-                }
-                readonly property real usedExtent: panelWindow.vertical ? verticalItems.implicitHeight : horizontalItems.implicitWidth
-                onUsedExtentChanged: contents.remeasure()
-                Component.onCompleted: contents.remeasure()
-                x: panelWindow.vertical ? 0 : contents.width * modelData.start / 10000
-                y: panelWindow.vertical ? contents.height * modelData.start / 10000 : 0
-                width: panelWindow.vertical ? contents.width : contents.width * (modelData.end - modelData.start) / 10000
-                height: panelWindow.vertical ? contents.height * (modelData.end - modelData.start) / 10000 : contents.height
-                clip: true
-
-                Row {
-                    id: horizontalItems
-                    visible: !panelWindow.vertical
-                    spacing: regionItem.gap(horizontalRepeater, regionItem.width)
-                    anchors.verticalCenter: parent.verticalCenter
-                    x: modelData.alignment === "end" ? Math.max(0, parent.width - width)
-                       : modelData.alignment === "center" ? Math.max(0, (parent.width - width) / 2) : 0
-                    Repeater {
-                        id: horizontalRepeater
-                        model: !panelWindow.vertical ? contents.regionElements(regionItem.modelData.id) : []
-                        delegate: ElementDelegate { vertical: false }
-                    }
-                }
-
-                Column {
-                    id: verticalItems
-                    visible: panelWindow.vertical
-                    spacing: regionItem.gap(verticalRepeater, regionItem.height)
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    y: modelData.alignment === "end" ? Math.max(0, parent.height - height)
-                       : modelData.alignment === "center" ? Math.max(0, (parent.height - height) / 2) : 0
-                    Repeater {
-                        id: verticalRepeater
-                        model: panelWindow.vertical ? contents.regionElements(regionItem.modelData.id) : []
-                        delegate: ElementDelegate { vertical: true }
-                    }
-                }
-            }
-        }
+        panel: panelWindow
+        showDesktopButton: desktopButton.visible
     }
 
-    component ElementDelegate: Item {
-        id: elementRoot
-        objectName: "element:" + element.id
-        required property var modelData
-        readonly property var element: modelData
-        required property bool vertical
-        readonly property bool isTasks: element.type === "launchers"
-        readonly property bool isTray: element.type === "tray"
-        readonly property bool isSeparator: element.type === "separator"
-        readonly property bool isSpacer: element.type === "spacer"
-        readonly property bool isWidget: element.type === "widget" || element.type === "clock"
-        readonly property string widgetId: element.type === "clock" ? "org.akpt.clock" : (element.plugin || "")
-        implicitWidth: vertical ? panelWindow.itemSize : isTasks ? taskItems.implicitWidth
-            : isTray ? trayItems.implicitWidth : isSeparator ? 2 : isSpacer ? 14
-            : isWidget ? Math.max(1, customWidget.implicitWidth + 8) : panelWindow.itemSize
-        implicitHeight: vertical ? (isTasks ? taskItems.implicitHeight : isTray ? trayItems.implicitHeight
-            : isSeparator ? 2 : isSpacer ? 14 : isWidget ? customWidget.implicitHeight + 4 : panelWindow.itemSize) : panelWindow.itemSize
-
-        WidgetNode {
-            id: customWidget
-            anchors.centerIn: parent
-            node: {
-                const revision = widgetStore.revision
-                if (!elementRoot.isWidget) return {}
-                return widgetStore.load(elementRoot.widgetId).root || ({"type":"text","text":"Missing widget"})
-            }
-            scale: elementRoot.vertical ? Math.min(1, parent.width / implicitWidth) : Math.min(1, parent.height / implicitHeight)
-            accent: panelWindow.accent
-            dataSource: panelController
-            revision: panelController.widgetRevision
-        }
-        Rectangle {
-            anchors.fill: parent
-            visible: !elementRoot.isWidget && !elementRoot.isTasks && !elementRoot.isTray && !elementRoot.isSpacer
-            radius: elementRoot.isSeparator ? 0 : 7
-            color: elementRoot.isSeparator ? "#7b8190" : elementRoot.element.type === "menu" ? panelWindow.accent : "#333844"
-            border.color: elementRoot.isSeparator ? color : "#596171"
-            opacity: elementRoot.isSeparator ? 0.8 : 1
-        }
-
-        Label {
-            id: widgetLabel
-            anchors.centerIn: parent
-            visible: !elementRoot.isWidget && !elementRoot.isTasks && !elementRoot.isTray && !elementRoot.isSeparator && !elementRoot.isSpacer
-            color: "#f3f5f7"
-            font.pixelSize: 16
-            text: elementRoot.element.type === "menu" ? "◆" : String(elementRoot.element.label || "?").charAt(0).toUpperCase()
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            visible: elementRoot.element.type === "menu"
-            cursorShape: Qt.PointingHandCursor
-            onClicked: panelWindow.showApplicationMenu(elementRoot)
-        }
-
-        Grid {
-            id: taskItems
-            visible: elementRoot.isTasks
-            width: elementRoot.vertical ? panelWindow.itemSize : implicitWidth
-            height: elementRoot.vertical ? implicitHeight : panelWindow.itemSize
-            spacing: panelWindow.itemGap
-            columns: elementRoot.vertical ? 1 : -1
-            rows: elementRoot.vertical ? -1 : 1
-            Repeater {
-                model: elementRoot.isTasks ? panelController.tasks : []
-                delegate: Rectangle {
-                    id: taskDelegate
-                    objectName: "taskButton"
-                    required property var modelData
-                    width: panelWindow.itemSize
-                    height: panelWindow.itemSize
-                    radius: 8
-                    color: modelData.active ? panelWindow.accent : taskHover.hovered ? "#485164" : "#343a47"
-                    border.color: modelData.minimized ? "#606778" : modelData.active ? "#8fbaff" : "#626b7d"
-                    border.width: modelData.active ? 2 : 1
-                    ToolButton {
-                        anchors.fill: parent
-                        palette.buttonText: "#f3f5f7"
-                        icon.name: taskDelegate.modelData.iconName
-                        text: taskDelegate.modelData.iconName.length ? "" : String(taskDelegate.modelData.name || "?").charAt(0).toUpperCase()
-                        display: AbstractButton.TextBesideIcon
-                        enabled: taskDelegate.modelData.window || taskDelegate.modelData.newInstance
-                        Accessible.name: taskDelegate.modelData.title
-                        onClicked: {
-                            const task = taskDelegate.modelData
-                            if (task.windows.length > 1) { taskMenu.task = task; taskMenu.popup() }
-                            else if (task.active && task.minimizable) panelController.toggleTaskMinimized(task.row)
-                            else panelController.activateTask(task.row)
-                        }
-                        onPressAndHold: {
-                            taskMenu.task = taskDelegate.modelData
-                            taskMenu.popup()
-                        }
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        acceptedButtons: Qt.MiddleButton | Qt.RightButton
-                        onClicked: mouse => {
-                            if (mouse.button === Qt.MiddleButton) panelController.newTaskInstance(taskDelegate.modelData.row)
-                            else { taskMenu.task = taskDelegate.modelData; taskMenu.popup() }
-                        }
-                    }
-                    Rectangle {
-                        anchors.bottom: parent.bottom
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        visible: taskDelegate.modelData.window
-                        width: parent.width * 0.50; height: 3; radius: 2
-                        color: taskDelegate.modelData.active ? "white" : panelWindow.accent
-                    }
-                    Label {
-                        anchors.right: parent.right
-                        visible: taskDelegate.modelData.windows.length > 1
-                        text: taskDelegate.modelData.windows.length
-                        color: "white"
-                        background: Rectangle { radius: 3; color: "#262932" }
-                    }
-                    ToolTip.visible: taskHover.hovered
-                    ToolTip.text: !modelData.window && !modelData.newInstance ? "Unavailable: " + modelData.name : modelData.title
-                    HoverHandler { id: taskHover }
-                }
-            }
-        }
-
-        Grid {
-            id: trayItems
-            visible: elementRoot.isTray
-            width: elementRoot.vertical ? panelWindow.itemSize : implicitWidth
-            height: elementRoot.vertical ? implicitHeight : panelWindow.itemSize
-            spacing: Math.max(2, panelWindow.itemGap - 1)
-            columns: elementRoot.vertical ? 1 : -1
-            rows: elementRoot.vertical ? -1 : 1
-            Repeater {
-                model: elementRoot.isTray ? panelController.trayItems : []
-                delegate: ToolButton {
-                    id: trayDelegate
-                    required property var modelData
-                    width: panelWindow.itemSize
-                    height: panelWindow.itemSize
-                    icon.name: modelData.iconName
-                    icon.source: modelData.iconSource || ""
-                    text: (modelData.iconName.length || (modelData.iconSource || "").length) ? "" : String(modelData.title || "?").charAt(0).toUpperCase()
-                    display: AbstractButton.TextBesideIcon
-                    ToolTip.visible: hovered
-                    ToolTip.text: modelData.title
-                    function contextMenu() {
-                        const point=mapToGlobal(0,0)
-                        trayPopup.anchor=mapToItem(panelWindow.contentItem,0,0)
-                        panelController.contextTrayItem(modelData.key,point.x,point.y)
-                    }
-                    onClicked: {
-                        const point=mapToGlobal(0,0)
-                        if (modelData.isMenu) contextMenu()
-                        else panelController.activateTrayItem(modelData.key,point.x,point.y)
-                    }
-                    onPressAndHold: contextMenu()
-                    MouseArea {
-                        anchors.fill: parent
-                        acceptedButtons: Qt.MiddleButton | Qt.RightButton
-                        onClicked: mouse => {
-                            const point=mapToGlobal(mouse.x,mouse.y)
-                            if (mouse.button===Qt.MiddleButton)
-                                panelController.secondaryActivateTrayItem(trayDelegate.modelData.key,point.x,point.y)
-                            else trayDelegate.contextMenu()
-                        }
-                        onWheel: wheel => panelController.scrollTrayItem(trayDelegate.modelData.key,wheel.angleDelta.y,"vertical")
-                    }
-                }
-            }
-        }
-    }
-
-    Popup {
+    PanelFlyout {
+        panel: panelWindow
         id: trayPopup
+        colors: panelWindow.trayColors
+        objectName: "akpt-tray-menu"
         property point anchor
-        popupType: Popup.Window
-        focus: true
-        width: Math.min(300, Screen.width - 20)
-        height: Math.min(Screen.height - 40, trayList.contentHeight + padding * 2)
-        x: panelModel.edge === "right" ? -width - 4 : panelModel.edge === "left" ? panelWindow.width + 4
-           : Math.max(0, Math.min(panelWindow.width - width, anchor.x))
-        y: panelModel.edge === "bottom" ? -height - 4 : panelModel.edge === "top" ? panelWindow.height + 4
-           : Math.max(0, Math.min(panelWindow.height - height, anchor.y))
-        onClosed: panelController.trayMenu.clear()
+        onVisibleChanged: if (!visible)
+            panelWindow.panelController.trayMenu.clear()
         Connections {
-            target: panelController.trayMenu
-            function onReady() { if (!trayPopup.visible) trayPopup.open(); trayList.forceActiveFocus() }
-            function onDismissed() { trayPopup.close() }
-            function onFailed() { trayPopup.close() }
+            target: panelWindow.panelController.trayMenu
+            function onReady() {
+                trayPopup.openAt(trayPopup.anchor, 300, Math.max(45, Math.min(500, trayList.contentHeight + 12)));
+                trayList.forceActiveFocus();
+            }
+            function onDismissed() {
+                trayPopup.dismiss();
+            }
+            function onFailed() {
+                trayPopup.dismiss();
+            }
         }
-        contentItem: ListView {
+        ListView {
             id: trayList
+            anchors.fill: parent
+            anchors.margins: 6
             clip: true
-            model: panelController.trayMenu.items
-            header: Button {
+            model: panelWindow.panelController.trayMenu.items
+            header: ActionRow {
+                rowColors: trayPopup.colors
                 width: trayList.width
                 height: visible ? implicitHeight : 0
-                visible: panelController.trayMenu.canGoBack
+                visible: panelWindow.panelController.trayMenu.canGoBack
                 text: "‹ Back"
-                onClicked: panelController.trayMenu.back()
+                onClicked: panelWindow.panelController.trayMenu.back()
             }
-            Keys.onLeftPressed: panelController.trayMenu.back()
-            Keys.onReturnPressed: panelController.trayMenu.select(currentIndex)
-            delegate: ItemDelegate {
+            Keys.onLeftPressed: panelWindow.panelController.trayMenu.back()
+            Keys.onReturnPressed: panelWindow.panelController.trayMenu.select(currentIndex)
+            delegate: ActionRow {
+                rowColors: trayPopup.colors
+                id: trayAction
                 required property int index
                 required property var modelData
                 width: trayList.width
-                height: modelData.separator ? 8 : implicitHeight
+                height: modelData.separator ? 8 : 36
                 enabled: modelData.enabled && !modelData.separator
                 highlighted: ListView.isCurrentItem
+                icon.color: "transparent"
                 icon.name: modelData.icon
-                text: (modelData.checked ? "✓ " : "") + modelData.text + (modelData.submenu ? "  ›" : "")
-                MenuSeparator { anchors.centerIn: parent; width: parent.width; visible: modelData.separator }
-                onClicked: panelController.trayMenu.select(index)
+                text: (modelData.checked ? "✓ " : "") + modelData.text + (modelData.quit ? " · Force after 3s" : modelData.submenu ? "  ›" : "")
+                MenuSeparator {
+                    anchors.centerIn: parent
+                    width: parent.width
+                    visible: trayAction.modelData.separator
+                }
+                onClicked: panelWindow.panelController.trayMenu.select(index)
             }
             ScrollBar.vertical: ScrollBar {}
         }
     }
 
-    Window {
+    MenuSurface {
+        panel: panelWindow
         id: applicationMenu
-        transientParent: panelWindow
+        objectName: "akpt-launcher"
+        transientParent: null
         flags: Qt.Tool | Qt.FramelessWindowHint
         color: "transparent"
         visible: false
-        onActiveChanged: if (!active && !applicationActionMenu.visible) hide()
-        Shortcut { sequence: "Escape"; onActivated: applicationMenu.hide() }
-        Rectangle { anchors.fill: parent; color: "#f2252933"; border.color: "#6d7586"; radius: 14 }
-        property var filteredApplications: []
-        property string selectedCategory: ""
-        function categoryLabel(category) {
-            const labels = {"AudioVideo":"Audio & Video","Development":"Development","Education":"Education","HealthFitness":"Health & Fitness","Game":"Games","Graphics":"Graphics","Network":"Internet","Office":"Office","Science":"Science","Settings":"Settings","System":"System","Utility":"Utilities"}
-            return labels[category] || category
-        }
-        property string failure: ""
-        function launch(id) {
-            if (panelController.launchApplication(id)) hide()
-            else failure = "Could not launch " + id
-        }
-        function updateFilter() {
-            failure = ""
-            const needle = applicationSearch.text.trim().toLowerCase()
-            filteredApplications = panelController.applications.filter(app => {
-                const categoryMatch = !selectedCategory || app.categories.includes(selectedCategory)
-                const haystack = [app.name, app.genericName].concat(app.keywords || []).concat(app.categories || []).join(" ").toLowerCase()
-                return categoryMatch && (!needle || haystack.includes(needle))
-            })
-        }
-        ColumnLayout {
+        keepOpen: applicationActionMenu.visible
+
+        readonly property rect avatarInput: launcher.avatarInput
+        readonly property bool powerOpen: launcher.powerOpen
+        function closePower() { launcher.closePower(); }
+        readonly property rect menuInput: Qt.rect(launcher.leftPad, launcher.topPad,
+            Math.max(1, width - launcher.leftPad - launcher.rightPad),
+            Math.max(1, height - launcher.topPad - launcher.bottomPad))
+        property string sourceId: ""
+        LauncherView {
+            store: panelWindow.widgetStore
+            id: launcher
+            colors: panelWindow.colorsFor(options)
+            onDismiss: applicationMenu.dismiss()
+            onOpenUsers: {
+                if (panelWindow.previewWindow) return;
+                if (panelWindow.panelController.openSettings("users")) applicationMenu.dismiss();
+                else failure = "Could not open Users settings";
+            }
+            actionHost: panelWindow.previewWindow ? null : panelWindow
             anchors.fill: parent
-            anchors.margins: 12
-            spacing: 10
-            RowLayout {
-                Label { text: "Applications"; color: "#f4f6f8"; font.pixelSize: 22; font.bold: true; Layout.fillWidth: true }
-                ToolButton { text: "×"; Accessible.name: "Close menu"; onClicked: applicationMenu.hide() }
+            applications: panelWindow.reloadingIcons ? [] : panelWindow.panelController.applications
+            onConfigure: {
+                applicationMenu.dismiss();
+                panelWindow.panelController.openStudio(applicationMenu.sourceId || panelWindow.panelModel.elements.find(e => e.type === "menu")?.id || "");
             }
-            TextField {
-                id: applicationSearch
-                Layout.fillWidth: true
-                placeholderText: "Search applications"
-                onTextChanged: applicationMenu.updateFilter()
-                Keys.onDownPressed: { applicationList.currentIndex = 0; applicationList.forceActiveFocus() }
-                onAccepted: if (applicationList.count) applicationMenu.launch(applicationMenu.filteredApplications[0].id)
+            categories: panelWindow.panelController.applicationCategories
+            pins: panelWindow.panelController.panel.launchers
+            provider: panelWindow.panelController
+            revision: panelWindow.panelController.widgetRevision
+            options: Presentation.menuOptions(panelWindow.panelModel.elements.find(e => e.type === "menu" && (!applicationMenu.sourceId || applicationMenu.sourceId === e.id))?.options)
+            accent: colors.primary
+
+            onActivate: id => {
+                if (!panelWindow.previewWindow && panelWindow.panelController.launchApplication(id))
+                    applicationMenu.dismiss();
+                else
+                    failure = "Could not launch " + id;
             }
-            ComboBox {
-                id: categoryPicker
-                Layout.fillWidth: true
-                model: [""].concat(panelController.applicationCategories)
-                textRole: ""
-                delegate: ItemDelegate { required property var modelData; width: categoryPicker.width; text: modelData.length ? applicationMenu.categoryLabel(modelData) : "All applications" }
-                contentItem: Label { leftPadding: 10; verticalAlignment: Text.AlignVCenter; text: categoryPicker.currentText.length ? applicationMenu.categoryLabel(categoryPicker.currentText) : "All applications"; color: "#f4f6f8" }
-                onCurrentTextChanged: { applicationMenu.selectedCategory = currentText || ""; applicationMenu.updateFilter() }
-            }
-            ListView {
-                id: applicationList
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                clip: true
-                spacing: 3
-                model: applicationMenu.filteredApplications
-                Keys.onReturnPressed: if (currentIndex >= 0) applicationMenu.launch(model[currentIndex].id)
-                Keys.onUpPressed: event => {
-                    if (currentIndex <= 0) applicationSearch.forceActiveFocus()
-                    else event.accepted = false
-                }
-                delegate: ItemDelegate {
-                    required property var modelData
-                    width: applicationList.width
-                    text: modelData.genericName.length ? modelData.name + "\n" + modelData.genericName : modelData.name
-                    icon.name: modelData.iconName
-                    onClicked: {
-                        applicationMenu.launch(modelData.id)
-                    }
-                    onPressAndHold: {
-                        applicationActionMenu.application = modelData
-                        applicationActionMenu.popup()
-                    }
-                    TapHandler {
-                        acceptedButtons: Qt.RightButton
-                        onTapped: {
-                            applicationActionMenu.application = parent.modelData
-                            applicationActionMenu.popup()
-                        }
-                    }
-                    ToolTip.visible: hovered
-                    ToolTip.text: "Click to launch, right-click or hold for pinning and application actions"
-                }
-                ScrollBar.vertical: ScrollBar {}
-            }
-            Label {
-                Layout.fillWidth: true
-                text: applicationMenu.failure || (applicationList.count === 0 ? "No matching applications" : panelController.nativeTasksAvailable ? "Live KWin tasks enabled" : "Launcher fallback mode")
-                color: "#9fa8ba"
-                font.pixelSize: 11
+            onContext: (app, x, y) => {
+                if (panelWindow.previewWindow)
+                    return;
+                applicationActionMenu.application = app;
+                applicationActionMenu.popup(x, y);
             }
         }
     }
@@ -463,51 +457,470 @@ Window {
         id: applicationActionMenu
         parent: applicationMenu.contentItem
         popupType: Popup.Item
-        property var application: ({"actions":[]})
-        MenuItem { text: "Launch"; onTriggered: { panelController.launchApplication(applicationActionMenu.application.id); applicationMenu.hide() } }
-        MenuItem { text: "Pin to Another KDE Plasma Taskbar"; onTriggered: panelController.pinApplication(applicationActionMenu.application.id) }
-        MenuSeparator { visible: applicationActionMenu.application.actions && applicationActionMenu.application.actions.length > 0 }
+        padding: 6
+        palette.windowText: launcher.colors.text
+        palette.text: launcher.colors.text
+        palette.buttonText: launcher.colors.text
+        palette.highlight: launcher.colors.tertiary
+        palette.highlightedText: "#ffffff"
+        background: Rectangle {
+            color: launcher.colors.background
+            radius: 10
+            border.color: launcher.colors.border
+        }
+        property var application: ({
+                "actions": []
+            })
+        MenuItem {
+            text: "Launch"
+            onTriggered: {
+                panelWindow.panelController.launchApplication(applicationActionMenu.application.id);
+                applicationMenu.dismiss();
+            }
+        }
+        MenuItem {
+            text: "Pin to Another KDE Plasma Taskbar"
+            onTriggered: panelWindow.panelController.pinApplication(applicationActionMenu.application.id)
+        }
+        MenuSeparator {
+            visible: applicationActionMenu.application.actions && applicationActionMenu.application.actions.length > 0
+        }
         Instantiator {
             model: applicationActionMenu.application.actions || []
             delegate: MenuItem {
                 required property var modelData
                 text: modelData.name
-                icon.name: modelData.iconName
-                onTriggered: { panelController.launchApplicationAction(applicationActionMenu.application.id,modelData.id); applicationMenu.hide() }
+                icon.color: "transparent"
+                icon.name: modelData.iconSource ? "" : modelData.iconName
+                icon.source: modelData.iconSource || ""
+                onTriggered: {
+                    panelWindow.panelController.launchApplicationAction(applicationActionMenu.application.id, modelData.id);
+                    applicationMenu.dismiss();
+                }
             }
             onObjectAdded: (index, object) => applicationActionMenu.insertItem(index + 3, object)
             onObjectRemoved: (index, object) => applicationActionMenu.removeItem(object)
         }
     }
 
-    Menu {
-        id: taskMenu
-        popupType: Popup.Window
-        property var task: ({})
-        Instantiator {
-            model: taskMenu.task.windows?.length > 1 ? taskMenu.task.windows : []
-            delegate: MenuItem {
-                required property var modelData
-                text: (modelData.active ? "● " : "") + modelData.title
-                onTriggered: panelController.activateTask(modelData.row)
-            }
-            onObjectAdded: (index, object) => taskMenu.insertItem(index, object)
-            onObjectRemoved: (index, object) => taskMenu.removeItem(object)
+    WindowPreviews {
+        id: windowList
+        panel: panelWindow
+    }
+    PanelFlyout {
+        panel: panelWindow
+        id: windowPicker
+        objectName: "akpt-window-picker"
+        property string taskKey: ""
+        readonly property var windows: visible ? panelWindow.panelController.tasks.find(t => t.taskKey === taskKey)?.windows || [] : []
+        onWindowsChanged: if (visible && !windows.length) dismiss()
+        function display(button) {
+            colors = panelWindow.colorsFor(button.options);
+            taskKey = button.modelData.taskKey;
+            openAt(button.mapToItem(panelWindow.contentItem, 0, 0), 340, 14 + 36 * Math.min(9, button.count));
+            pickerList.forceActiveFocus();
         }
-        MenuItem { text: "Activate"; enabled: !!taskMenu.task.window || !!taskMenu.task.newInstance; onTriggered: panelController.activateTask(taskMenu.task.row) }
-        MenuItem { text: "New window"; enabled: !!taskMenu.task.newInstance; onTriggered: panelController.newTaskInstance(taskMenu.task.row) }
-        MenuItem { text: taskMenu.task.minimized ? "Restore" : "Minimize"; enabled: !!taskMenu.task.minimizable; onTriggered: panelController.toggleTaskMinimized(taskMenu.task.row) }
-        MenuItem { text: taskMenu.task.pinned ? "Unpin from Another KDE Plasma Taskbar" : "Pin to Another KDE Plasma Taskbar"; onTriggered: panelController.toggleTaskPinned(taskMenu.task.row) }
-        MenuSeparator {}
-        MenuItem { text: "Close"; enabled: !!taskMenu.task.closable; onTriggered: panelController.closeTask(taskMenu.task.row) }
-        MenuItem { text: "Close this Another KDE Plasma Taskbar panel"; onTriggered: panelController.quit() }
+        ListView {
+            id: pickerList
+            anchors.fill: parent
+            anchors.margins: 7
+            clip: true
+            model: windowPicker.windows
+            ScrollBar.vertical: ScrollBar {}
+            Keys.onReturnPressed: (currentItem as ActionRow)?.click()
+            delegate: ActionRow {
+                rowColors: windowPicker.colors
+                required property var modelData
+                width: pickerList.width
+                text: modelData.title
+                highlighted: ListView.isCurrentItem
+                onClicked: {
+                    const row = modelData.row;
+                    windowPicker.dismiss();
+                    panelWindow.panelController.activateTask(row);
+                }
+            }
+        }
+    }
+    TaskContextMenu {
+        id: taskMenu
+        panel: panelWindow
+    }
+    PanelFlyout {
+        panel: panelWindow
+        id: pinReview
+        objectName: "akpt-pin-window"
+        property var entry: ({})
+        property var shortcut: ({})
+        function showFor(task, proposal, point) {
+            entry = task;
+            shortcut = proposal;
+            pinError.text = "";
+            openAt(point, 416, 260);
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 16
+            spacing: 10
+            RowLayout {
+                Image {
+                    visible: !!pinReview.entry.iconSource
+                    source: pinReview.entry.iconSource || ""
+                    Layout.preferredWidth: 32
+                    Layout.preferredHeight: 32
+                    fillMode: Image.PreserveAspectFit
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: "Pin " + (pinReview.shortcut.name || "") + "?"
+                    textFormat: Text.PlainText
+                    elide: Text.ElideMiddle
+                    color: pinReview.colors.text
+                    font.pixelSize: 17
+                    font.bold: true
+                }
+            }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                contentWidth: availableWidth
+                clip: true
+                Label {
+                    width: parent.width
+                    text: pinReview.shortcut.file || ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WrapAnywhere
+                    color: pinReview.colors.muted
+                }
+            }
+            Label {
+                id: pinError
+                visible: !!text
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: "#ffba98"
+            }
+            Label {
+                visible: !pinError.visible
+                Layout.fillWidth: true
+                text: "AKPT will open this executable directly, without launcher arguments. Only pin a program you trust."
+                wrapMode: Text.Wrap
+                color: pinReview.colors.muted
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                StudioButton {
+                    text: "Custom shortcut…"
+                    onClicked: {
+                        panelWindow.panelController.addShortcut(pinReview.entry.appId);
+                        pinReview.dismiss();
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                StudioButton { text: "Cancel"; onClicked: pinReview.dismiss() }
+                StudioButton {
+                    objectName: "confirmWindowPin"
+                    text: "Pin"
+                    primary: true
+                    onClicked: {
+                        pinError.text = panelWindow.panelController.pinWindow(pinReview.entry.row, pinReview.shortcut);
+                        if (!pinError.text)
+                            pinReview.dismiss();
+                    }
+                }
+            }
+        }
     }
 
-    Menu {
+    PanelFlyout {
+        panel: panelWindow
+        id: widgetPopup
+        objectName: "akpt-widget"
+        property point origin
+        onVisibleChanged: if (!visible)
+            popupWidget.pages = [];
+        Connections {
+            target: panelWindow.widgetStore
+            function onFilesChanged() {
+                widgetPopup.dismiss();
+            }
+        }
+        MenuStack {
+            store: panelWindow.widgetStore
+            id: popupWidget
+            colors: widgetPopup.colors
+            anchors.fill: parent
+            host: panelWindow
+            provider: panelWindow.panelController
+            applications: panelWindow.panelController.applications
+            revision: panelWindow.panelController.widgetRevision
+            accent: panelWindow.accent
+            onDismiss: widgetPopup.dismiss()
+        }
+    }
+    PanelFlyout {
+        panel: panelWindow
+        id: calendarPopup
+        objectName: "akpt-calendar"
+        CalendarView {
+            id: calendar
+            colors: calendarPopup.colors
+            anchors.fill: parent
+        }
+    }
+    PanelFlyout {
+        panel: panelWindow
+        id: menuActions
+        colors: launcher.colors
+        objectName: "akpt-menu-options"
+        property string menuId: ""
+        function display(button) {
+            menuId = button.element.id;
+            openAt(button.mapToItem(panelWindow.contentItem, 0, 0), 276, 46);
+        }
+        ActionRow {
+            rowColors: menuActions.colors
+            anchors.centerIn: parent
+            width: parent.width - 10
+            text: "Application menu options…"
+            onClicked: {
+                menuActions.dismiss();
+                panelWindow.panelController.openStudio(menuActions.menuId);
+            }
+        }
+    }
+    PanelFlyout {
+        panel: panelWindow
         id: runtimeMenu
-        popupType: Popup.Window
-        MenuItem { text: "Open applications"; onTriggered: panelWindow.showApplicationMenu(panelWindow.contentItem) }
-        MenuSeparator {}
-        MenuItem { text: "Close this Another KDE Plasma Taskbar panel"; onTriggered: panelController.quit() }
+        objectName: "akpt-panel-actions"
+        Column {
+            anchors.fill: parent
+            anchors.margins: 5
+            ActionRow {
+                rowColors: runtimeMenu.colors
+                text: "Open Panel Studio…"
+                onClicked: {
+                    runtimeMenu.dismiss();
+                    panelWindow.panelController.openStudio("");
+                }
+            }
+            ActionRow {
+                rowColors: runtimeMenu.colors
+                text: "Open applications"
+                onClicked: {
+                    runtimeMenu.dismiss();
+                    panelWindow.showApplicationMenu(panelWindow.contentItem);
+                }
+            }
+            ActionRow {
+                rowColors: runtimeMenu.colors
+                text: "Add custom application…"
+                onClicked: {
+                    runtimeMenu.dismiss();
+                    panelWindow.panelController.addShortcut("");
+                }
+            }
+        }
+    }
+
+    Connections {
+        target: panelWindow.desktopStatus
+        function onClipboardUnavailable() {
+            panelWindow.widgetHint(panelWindow.contentItem, "KDE clipboard history is unavailable");
+            clipboardHintTimeout.restart();
+        }
+    }
+    Timer {
+        id: clipboardHintTimeout
+        interval: 3000
+        onTriggered: panelWindow.widgetHint(panelWindow.contentItem, "")
+    }
+    function statusAction(entry, gesture, globalPoint, anchor, delta, options, inMenu = false) {
+        const header = options?.header || {};
+        if (panelWindow.previewWindow)
+            return;
+        if (gesture === "collapse") {
+            panelWindow.desktopStatus.collapse(entry.identity || entry.key, true);
+            return;
+        }
+        if (entry.system) {
+            if (entry.key === "clipboard") {
+                if (gesture === "activate") {
+                    showHint.stop();
+                    hintWindow.hide();
+                    panelWindow.desktopStatus.showClipboardHistory();
+                }
+                return;
+            }
+            if (entry.key === "notifications" && gesture !== "scroll") {
+                notificationPopup.colors = panelWindow.colorsFor(options);
+                drawer.header = header;
+                notificationPopup.sidebar = options?.notificationView !== "popover";
+                notificationPopup.openAt(anchor, 416, notificationPopup.sidebar ? panelWindow.screen.height : 380);
+                drawer.reset();
+                return;
+            }
+            if (entry.key === "sound" && ["secondary", "scroll"].includes(gesture))
+                panelWindow.panelController.changeVolume(gesture === "secondary" ? 0 : delta);
+            else if (gesture !== "scroll") {
+                systemPopup.colors = panelWindow.colorsFor(options);
+                statusView.header = header;
+                statusView.section = entry.key;
+                statusView.title = entry.title;
+                statusView.confirmHotspot = false;
+                panelWindow.desktopStatus.view(entry.key);
+                const heights = {power: 195, brightness: 175, bluetooth: 175, network: 526};
+                systemPopup.openAt(anchor, 440, (heights[entry.key] || 464) + statusView.extraHeight);
+            }
+            return;
+        }
+        if (gesture === "context" && entry.key.startsWith("background:")) {
+            backgroundMenu.display(entry, anchor, options, inMenu);
+            return;
+        }
+        if (gesture === "context" || (entry.isMenu && gesture === "activate")) {
+            trayPopup.anchor = anchor;
+            panelWindow.panelController.contextTrayItem(entry.key, globalPoint.x, globalPoint.y);
+        } else if (gesture === "secondary")
+            panelWindow.panelController.secondaryActivateTrayItem(entry.key, globalPoint.x, globalPoint.y);
+        else if (gesture === "scroll")
+            panelWindow.panelController.scrollTrayItem(entry.key, delta, "vertical");
+        else
+            panelWindow.panelController.activateTrayItem(entry.key, globalPoint.x, globalPoint.y);
+    }
+
+    BackgroundAppMenu {
+        id: backgroundMenu
+        panel: panelWindow
+    }
+    PanelFlyout {
+        panel: panelWindow
+        id: notificationPopup
+        colors: panelWindow.trayColors
+        property bool sidebar: true
+        objectName: sidebar ? "akpt-notifications" : "akpt-notification-popup"
+        NotificationDrawer {
+            id: drawer
+            colors: notificationPopup.colors
+            onEditingCapture: notificationPopup.dismiss()
+            anchors.fill: parent
+            backend: panelWindow.desktopStatus
+            onSettings: {
+                notificationPopup.dismiss();
+                panelWindow.panelController.openSettings("notifications");
+            }
+        }
+    }
+
+    PanelFlyout {
+        panel: panelWindow
+        id: systemPopup
+        colors: panelWindow.trayColors
+        objectName: "akpt-system"
+        onVisibleChanged: if (!visible) {
+            statusView.cancelJoin();
+            panelWindow.desktopStatus.view("");
+        }
+        StatusView {
+            id: statusView
+            colors: systemPopup.colors
+            anchors.fill: parent
+            section: ""
+            title: ""
+            accent: colors.primary
+            backend: panelWindow.desktopStatus
+            battery: {
+                const tick = panelWindow.panelController.widgetRevision;
+                return panelWindow.panelController.widgetInfo("battery");
+            }
+            onSettings: {
+                systemPopup.dismiss();
+                panelWindow.panelController.openSettings(section);
+            }
+        }
+    }
+    PanelFlyout {
+        panel: panelWindow
+        id: trayVisibility
+        colors: panelWindow.trayColors
+        objectName: "akpt-tray-visibility"
+        property var sourceStrip: null
+        function display(source, anchor) {
+            sourceStrip = source;
+            colors = panelWindow.colorsFor(source.options);
+            openAt(anchor, 460, Math.min(480, 104 + 42 * source.choices.length));
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 14
+            spacing: 8
+            Label { text: "Tray icons"; font.pixelSize: 16; font.bold: true; color: trayVisibility.colors.text }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: trayVisibility.colors.muted
+                text: "Menu keeps the icon under the tray arrow. Hide removes it from both places without closing the app."
+            }
+            ListView {
+                id: appChoices
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: trayVisibility.visible ? trayVisibility.sourceStrip?.choices ?? [] : []
+                ScrollBar.vertical: ScrollBar {}
+                delegate: RowLayout {
+                    id: choice
+                    required property var modelData
+                    readonly property var strip: trayVisibility.sourceStrip
+                    readonly property string itemId: strip.identity(modelData)
+                    readonly property string visibilityId: strip.visibilityKey(modelData)
+                    readonly property string label: modelData.title || itemId
+                    readonly property string placement: panelWindow.desktopStatus.excluded.includes(visibilityId) ? "Hide" :
+                        strip.shown.some(item => item.key === modelData.key) ? "Panel" : "Menu"
+                    width: appChoices.width - 10
+                    height: 42
+                    spacing: 5
+                    TrayIcon {
+                        strip: choice.strip
+                        modelData: choice.modelData
+                        Layout.preferredWidth: 28
+                        focusPolicy: Qt.NoFocus
+                        background: null
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: choice.label
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: trayVisibility.colors.text
+                        ToolTip.text: text
+                        ToolTip.visible: truncated && nameHover.hovered
+                        HoverHandler { id: nameHover }
+                    }
+                    Repeater {
+                        model: ["Panel", "Menu", "Hide"]
+                        StudioButton {
+                            required property string modelData
+                            objectName: "place:" + choice.itemId + ":" + modelData
+                            Layout.preferredWidth: 62
+                            horizontalPadding: 4
+                            text: modelData
+                            primary: choice.placement === modelData
+                            palette.highlightedText: trayVisibility.colors.selectedText
+                            Accessible.name: choice.label + " · " + modelData
+                            Accessible.checked: primary
+                            onClicked: {
+                                if (modelData === "Panel") choice.strip.folded = false;
+                                panelWindow.desktopStatus.setTrayPlacement(choice.itemId, choice.visibilityId, modelData);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    TrayOverflow {
+        id: overflow
+        panel: panelWindow
     }
 }

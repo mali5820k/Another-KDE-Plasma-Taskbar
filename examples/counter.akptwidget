@@ -1,0 +1,25 @@
+{
+  "akptWidget": 1,
+  "widget": {
+    "id": "example.portable-counter",
+    "version": 1,
+    "metadata": {
+      "name": "Counter",
+      "version": "1.0",
+      "description": "Shows a counter from the independent Provider1 example. Click to increment.",
+      "license": "MIT"
+    },
+    "root": {
+      "type": "button",
+      "provider": "ext.example",
+      "field": "text",
+      "fallback": "Counter offline",
+      "action": "provider",
+      "target": "increment",
+      "padding": 5,
+      "radius": 6,
+      "hoverFill": "#445460"
+    }
+  },
+  "assets": {}
+}

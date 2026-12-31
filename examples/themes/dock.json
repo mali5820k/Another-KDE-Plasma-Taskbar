@@ -1,0 +1,25 @@
+{
+    "components": {
+        "launchers-1": {
+            "displace": true,
+            "iconSize": 32,
+            "iconSpacing": 20,
+            "influence": 2,
+            "magnification": 165
+        }
+    },
+    "regions": {
+        "center": "#00000000"
+    },
+    "style": {
+        "accent": "#7ed9bf",
+        "background": "#ea15343d",
+        "borderColor": "#686f80",
+        "borderWidth": 0,
+        "distributed": false,
+        "glass": true,
+        "radius": 23,
+        "slidePopups": true
+    },
+    "version": 1
+}

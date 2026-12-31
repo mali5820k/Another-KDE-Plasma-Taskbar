@@ -1,6 +1,7 @@
 {
   "version": 1,
   "id": "example.clock",
+  "metadata": {"name": "Desktop clock", "license": "MIT"},
   "root": {
     "type": "row",
     "padding": 4,

@@ -1,1030 +1,1036 @@
+// SPDX-License-Identifier: MIT
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "Presentation.js" as Presentation
 
 ApplicationWindow {
-    id: window
+    id: studio
+    title: "Another KDE Plasma Taskbar Manager — Panel Studio"
     visible: true
-    width: 1340
-    height: 750
-    minimumWidth: 640
-    minimumHeight: 540
-    title: "Another KDE Plasma Taskbar Manager | Region Layout"
-    property string selectedPanel: "panel-1"
-    property string selectedGroup: "group-1"
-    property string page: "panels"
-    property bool allDisplays: false
-    property string pendingRemovalId: ""
-    property string pendingRemovalName: ""
-    function reconcileSelection() {
-        if (!manager.panels.some(p => p.id === selectedPanel)) selectedPanel = manager.panels[0]?.id ?? ""
-        if (!manager.groups.some(g => g.id === selectedGroup)) selectedGroup = manager.groups[0]?.id ?? ""
+    width: Qt.application.arguments.includes("--wide") ? 1480 : Qt.application.arguments.includes("--compact") ? 1024 : Math.min(1480, Math.max(1024, Screen.width - 60))
+    height: Qt.application.arguments.includes("--wide") ? 930 : Qt.application.arguments.includes("--compact") ? 700 : Math.min(930, Math.max(720, Screen.height - 100))
+    minimumWidth: 960
+    minimumHeight: 640
+    readonly property color pane: "#1f2227"
+    readonly property color floorColor: "#15171b"
+    readonly property color muted: "#b4bbc2"
+    readonly property color line: "#363b43"
+    readonly property color green: "#98dba2"
+    color: pane
+    font.pixelSize: 14
+    palette.window: pane
+    palette.base: "#181b20"
+    palette.button: "#2a2e35"
+    palette.mid: "#686e76"
+    palette.dark: line
+    palette.light: line
+    readonly property color ink: "#f3f5f6"
+    palette.text: ink
+    palette.buttonText: ink
+    palette.windowText: ink
+    palette.highlight: green
+    palette.highlightedText: "#102012"
+    palette.placeholderText: muted
+    // Keep selection by stable IDs across manager model resets. Only the
+    // nested path is positional, relative to the selected template root.
+    property string panelId: ""
+    function drag(active, entry, source, point) {
+        if (!active) {
+            ghost.Drag.drop();
+            ghost.visible = false;
+            return;
+        }
+        const p = source.mapToItem(contentItem, point);
+        ghost.entry = entry;
+        ghost.x = p.x;
+        ghost.y = p.y;
+        ghost.visible = true;
     }
-    Component.onCompleted: reconcileSelection()
+    Rectangle {
+        id: ghost
+        property var entry: ({})
+        visible: false
+        z: 100
+        Drag.active: visible
+        Drag.source: ghost
+        color: studio.green
+        radius: 5
+        width: caption.width + 20
+        height: 32
+        opacity: .85
+        Label {
+            id: caption
+            anchors.centerIn: parent
+            text: ghost.entry.name || ""
+            color: studio.palette.highlightedText
+        }
+    }
+    readonly property alias libraryDialog: library.dialog
+    readonly property var panels: manager.panels
+    readonly property int startCount: panels.filter(p => !manager.runtimePanelIds.includes(p.id) && !manager.pendingPanelIds.includes(p.id)).length
+    readonly property var linkedPanels: element?.syncId ? panels.filter(p => p.elements.some(e => e.syncId === element.syncId)) : []
+    readonly property var publishedPanels: sharedId ? panels.filter(p => p.elements.some(e =>
+        (e.type === "clock" ? "org.akpt.clock" : e.plugin) === sharedId &&
+        (!e.presentation?.type || (element?.syncId && e.syncId === element.syncId) ||
+         (p.id === panel.id && e.id === elementId)))) : []
+    readonly property var panel: panels.find(p => p.id === panelId) || panels[0] || null
+    property string regionId: ""
+    property string elementId: ""
+    property int previewCount: 0
+    property string path: ""
+    property bool desktop: false
+    property bool isolated: Qt.application.arguments.includes("--widget-studio")
+    property bool guides: true
+    readonly property alias previewItem: canvas.previewItem
+    function trayPosition() { return canvas.trayPosition() }
+    property string simulated: ""
+    property var hoverExample: null
+    onSimulatedChanged: if (simulated !== "hover") hoverExample = null
+    property string notice: ""
+    property var baseline: ({})
+    readonly property var element: panel?.elements.find(e => e.id === elementId) || null
+    readonly property var region: panel?.regions.find(r => r.id === (element?.regionId || regionId)) || null
+    property string menuSection: "container"
+    property bool menuEditing: false
+    readonly property bool menuScope: menuEditing && element?.type === "menu"
+    readonly property var options: element?.type === "menu" ? Presentation.menuOptions(element.options) : element?.options || ({})
+    function openMenuEditor() {
+        path = "";
+        isolated = true;
+        menuSection = "container";
+        menuEditing = true;
+    }
+    function applyMenuStarter(starter) {
+        if (!menuScope || !starter) return false;
+        // Preserve the user's application template, profile, actions, images and custom children.
+        const header = Object.assign({}, options.header, starter.header);
+        const settings = Object.assign({favoritesLayout: "strip", searchBottom: false}, starter.layout, {header});
+        if (starter.profile) {
+            if (!header.user) header.accountName = true;
+            if (!header.picture) {
+                header.accountPicture = true;
+                header.initials = true;
+            }
+            header.pictureSize = header.pictureSize ?? 40;
+            header.pictureSide = header.pictureSide ?? "left";
+            settings.powerMenu = true;
+            if (!options.sessionActions?.length) settings.sessionActions = Object.keys(Presentation.sessionLabels);
+        }
+        return changeOptions(settings);
+    }
+    function changeOptions(delta) {
+        const next = Object.assign({}, options, delta);
+        for (const k of Object.keys(next))
+            if (next[k] === null)
+                delete next[k];
+        return manager.setOptions(panel.id, element.id, next);
+    }
+    readonly property var menuContent: options.content ?? {type: "column", children: []}
+    readonly property var entryTemplate: Presentation.applicationItem(options)
+    readonly property bool editingContent: menuScope && menuSection === "content"
+    function placeMenuNode(entry, part, targetPath = "") {
+        if (!menuScope || (!entry.primitive && !entry.menuPart))
+            return;
+        // Work on a detached copy so a cross-scope move is a single undoable edit.
+        const trees = JSON.parse(JSON.stringify({content: menuContent, entry: entryTemplate}));
+        const destination = part === "entry" ? "entry" : "content";
+        function at(root, route) {
+            return route.split("/").filter(Boolean).reduce((n, i) => n?.children?.[Number(i)], root);
+        }
+        const root = trees[destination];
+        let parent = at(root, targetPath);
+        if (!parent)
+            return;
+        let before = null;
+        if (!container(parent)) {
+            if (!targetPath) {
+                parent = trees[destination] = {type: "row", children: [parent]};
+            } else {
+                before = parent;
+                parent = at(root, parentPath(targetPath));
+            }
+        }
+        let item = {type: entry.type, text: entry.type === "text" ? "Text" : ""};
+        if (entry.menuPart) {
+            const path = entry.menuPath;
+            if (!path || (destination === entry.menuPart && (path === targetPath || targetPath.startsWith(path + "/"))))
+                return;
+            const old = at(trees[entry.menuPart], parentPath(path));
+            if (!old?.children)
+                return;
+            item = old.children.splice(Number(path.split("/").pop()), 1)[0];
+            if (!item)
+                return;
+        }
+        delete item.menuSlot;
+        if (destination === "content" && parent === root)
+            item.menuSlot = before?.menuSlot || (["container", "content"].includes(part) ? "header" : part);
+        if (!parent.children)
+            parent.children = [];
+        const index = before ? parent.children.indexOf(before) : parent.children.length;
+        parent.children.splice(index, 0, item);
+        function locate(n, route) {
+            if (n === item)
+                return route;
+            for (let i = 0; i < (n.children || []).length; ++i) {
+                const result = locate(n.children[i], route ? route + "/" + i : String(i));
+                if (result !== null)
+                    return result;
+            }
+            return null;
+        }
+        const delta = {[destination]: trees[destination]};
+        if (entry.menuPart)
+            delta[entry.menuPart] = trees[entry.menuPart];
+        if (changeOptions(delta)) {
+            menuSection = destination;
+            path = locate(trees[destination], "");
+            notice = "";
+        } else
+            notice = "That element does not fit this parent.";
+    }
+    function storeTemplate(root) {
+        return menuScope ? changeOptions({
+            [editingContent ? "content" : "entry"]: root
+        }) : manager.setPresentation(panel.id, element.id, root);
+    }
+    readonly property var rootNode: menuScope ? (editingContent ? menuContent : entryTemplate) : element ? templateFor(element) : ({})
+    readonly property var node: path.split("/").filter(Boolean).reduce((n, i) => n?.children?.[Number(i)], rootNode) || rootNode
+    readonly property bool vertical: panel?.edge === "left" || panel?.edge === "right"
+    readonly property string sharedId: element?.type === "clock" ? "org.akpt.clock" : element?.plugin || ""
+    readonly property color panelAccent: panel?.style.accent || appearance.accent
+    function titleCase(s) {
+        return s ? s[0].toUpperCase() + s.slice(1) : "";
+    }
+    function label(e) {
+        if (e.options?.studioName) return e.options.studioName;
+        return ({
+                menu: "Start menu",
+                launchers: "Tasks",
+                tray: "System tray",
+                clock: "Clock"
+            })[e.type] || e.label;
+    }
+    function regionLabel(r) {
+        if (r.name !== "Left" && r.name !== "Right") return r.name;
+        return ({
+                left: "Start",
+                right: "End"
+            })[r.id] || r.name;
+    }
+    function templateFor(e) {
+        const version = widgetStore.revision;
+        if (e.presentation?.type)
+            return e.presentation;
+        if (e.type === "clock" || e.type === "widget")
+            return widgetStore.load(e.type === "clock" ? "org.akpt.clock" : e.plugin).root || {
+                type: "text",
+                text: "Missing widget"
+            };
+        if (e.type === "menu")
+            return Presentation.startButton();
+        if (e.type === "launchers")
+            return { type: "icon", provider: "item" };
+        if (e.type === "tray")
+            return {
+                type: "icon",
+                provider: "item",
+                size: 18
+            };
+        return {
+            type: e.type
+        };
+    }
+    function select(r = "", e = "", pathValue = "") {
+        menuEditing = false;
+        const sameInstance = elementId === e && !!e;
+        desktop = false;
+        regionId = r;
+        elementId = e;
+        path = pathValue;
+        simulated = "";
+        notice = "";
+        if (!element)
+            isolated = false;
+        if (!sameInstance)
+            baseline = sharedId ? widgetStore.load(sharedId) : ({});
+    }
+    readonly property var defaultSyncGroup: ({id: "", name: "Default", members: panels.map(p => p.id), properties: []})
+    function syncGroupFor(link) {
+        if (!link) return null;
+        return manager.groups.find(g => g.links.includes(link)) ||
+            (panels.every(p => p.elements.some(e => e.syncId === link)) ? defaultSyncGroup : null);
+    }
+    function toggleSyncBranch(region, name, unlink) {
+        inspector.bulkDialog.begin(region, name, unlink);
+    }
+    function openSync(id = elementId, toggle = false) {
+        const item = panel?.elements.find(e => e.id === id);
+        select(item?.regionId || "", item?.id || "");
+        inspector.tab = "Sync";
+        inspector.inspectSync(item?.id || "", toggle);
+    }
+    function displaySummary(p) {
+        if (!p.mirrorDisplays) return p.display;
+        const included = manager.displayNames.filter(d => d === p.display || !p.excludedDisplays.includes(d));
+        if (included.length === manager.displayNames.length) return "All displays";
+        return included.join(", ");
+    }
+    function choosePanel(id) {
+        select();
+        panelId = id;
+    }
+    function change(values) {
+        manager.applyPanel(panel.id, Object.assign({}, panel, panel.style, {
+            margin: panel.floatingMargin
+        }, values));
+    }
+    function mutate(operation, nextPath) {
+        if (!element || !widgetStore.editRoot(rootNode) || !operation() || !storeTemplate(widgetStore.document.root)) {
+            notice = widgetStore.error || "Unable to edit this component";
+            return;
+        }
+        path = nextPath;
+        notice = "";
+    }
+    function patch(props) {
+        mutate(() => widgetStore.setNode(path, props), path);
+    }
+    function parentPath(p) {
+        return p.slice(0, Math.max(0, p.lastIndexOf("/")));
+    }
+    function container(n) {
+        return ["row", "column", "grid", "popup"].includes(n.type);
+    }
+    function append(kind) {
+        if (menuScope) {
+            const parent = container(node) ? path : parentPath(path);
+            const slot = editingContent && !parent ? node.menuSlot || "header" : menuSection;
+            placeMenuNode({primitive: true, type: kind}, slot, parent);
+            return;
+        }
+        if (!element) {
+            notice = "Select a component first";
+            return;
+        }
+        let target = container(node) ? path : parentPath(path);
+        if (!container(rootNode)) {
+            const wrapped = {
+                type: "row",
+                children: [rootNode,
+                    {
+                        type: kind,
+                        text: kind === "text" ? "Text" : ""
+                    }
+                ]
+            };
+            if (storeTemplate(wrapped))
+                path = "1";
+            return;
+        }
+        const parent = target.split("/").filter(Boolean).reduce((n, i) => n.children[Number(i)], rootNode);
+        mutate(() => widgetStore.addNode(target, kind), (target ? target + "/" : "") + (parent.children?.length || 0));
+    }
+    function shiftComponent(delta) {
+        if (!element || !region) return;
+        const siblings = panel.elements.filter(x => x.regionId === region.id);
+        const index = siblings.findIndex(x => x.id === element.id);
+        if (index < 0 || index + delta < 0 || index + delta >= siblings.length) return;
+        manager.place(panel.id, element.id, region.id, siblings[index + (delta < 0 ? -1 : 2)]?.id || "", false);
+    }
+    function moveNode(delta) {
+        let parts = path.split("/");
+        parts.push(Number(parts.pop()) + delta);
+        mutate(() => widgetStore.moveNode(path, delta), parts.join("/"));
+    }
+    function insert(entry, r, before = "") {
+        if (entry.primitive) {
+            append(entry.type);
+            return;
+        }
+        if (!panel)
+            return;
+        if (entry.existing) {
+            if (entry.existing === before)
+                return;
+            const id = manager.place(panel.id, entry.existing, r, before, false);
+            if (id)
+                select(r, id);
+        } else {
+            const oldIds = panel.elements.map(e => e.id);
+            if (manager.addElement(panel.id, entry.type, entry.name, entry.plugin || "", r, before))
+                select(r, panel.elements.find(e => !oldIds.includes(e.id)).id);
+            else
+                notice = "Unable to insert component";
+        }
+    }
+    function duplicate() {
+        const id = manager.place(panel.id, element.id, region.id, "", true);
+        if (id)
+            select(region.id, id);
+    }
+    function removeSelected() {
+        if (path)
+            mutate(() => widgetStore.removeNode(path), parentPath(path));
+        else if (element) {
+            let r = region.id;
+            manager.removeElement(panel.id, element.id);
+            select(r);
+        }
+    }
+    function prompt(action, targetDisplay = "") {
+        if (action === "Clone panel") {
+            const displays = manager.displayNames;
+            const suggested = targetDisplay || displays.find(d => !panels.some(p => p.display === d))
+                || displays.find(d => d !== panel?.display) || panel?.display;
+            cloneDisplay.currentIndex = displays.indexOf(suggested);
+        }
+        nameDialog.action = action;
+        nameInput.text = action === "Clone panel" ? panel.name + " copy" : "";
+        linkClone.checked = false;
+        nameDialog.open();
+        nameInput.forceActiveFocus();
+        nameInput.selectAll();
+    }
     Connections {
         target: manager
-        function onChanged() {
-            window.reconcileSelection()
-            if (syncReview.visible) syncReview.close()
+        function onPanelRemoved(id) {
+            if (studio.panelId === id || !studio.panelId)
+                studio.choosePanel(studio.panels[0]?.id || "");
         }
     }
-    function createNamedObject() {
-        if (!newName.text.trim()) return
-        if (page === "panels") manager.addPanel(newName.text.trim())
-        else if (selectedPanel.length) manager.addGroup(newName.text.trim(), [selectedPanel])
-        newName.clear()
+    function requestRemoval() {
+        if (!panel)
+            return;
+        confirmation.targetId = panel.id;
+        confirmation.targetName = panel.name + " · " + panel.display;
+        confirmation.open();
     }
-    function askRemovePanel(id, name) {
-        pendingRemovalId = id
-        pendingRemovalName = name
-        removePanelDialog.open()
+    function history(redo) {
+        if (redo)
+            manager.redo();
+        else
+            manager.undo();
+        if (!element)
+            select(region?.id || "");
+        else
+            path = "";
     }
-    property var panelInfo: {
-        for (const p of manager.panels) if (p.id === selectedPanel) return p
-        return null
+    property var queuedRequests: []
+    function handleRequest(request) {
+        if (visibility === Window.Minimized)
+            showNormal();
+        requestActivate();
+        if (shortcut.visible) {
+            // Never reset a partially filled form or change its destination.
+            if (request.pin && request.panel === panel?.id && request.identity === shortcut.identity &&
+                request.pid === shortcut.sourcePid)
+                return;
+            if (!queuedRequests.some(r => r.panel === request.panel && r.pin === request.pin &&
+                    r.identity === request.identity && r.pid === request.pid && r.menu === request.menu))
+                queuedRequests.push(request);
+            return;
+        }
+        if (request.panel && !panels.some(p => p.id === request.panel)) {
+            notice = "This panel is missing from the draft. Undo its removal or reload the layout.";
+            return;
+        }
+        if (request.panel && request.panel !== panel?.id)
+            choosePanel(request.panel);
+        if (request.pin) {
+            const tasks = panel?.elements.find(e => e.type === "launchers");
+            if (tasks)
+                select(tasks.regionId, tasks.id);
+            addApplication(request.identity, request.pid);
+        } else if (request.menu) {
+            const menu = panel?.elements.find(e => e.id === request.menu && e.type === "menu");
+            if (menu) {
+                select(menu.regionId, menu.id);
+                openMenuEditor();
+            }
+        }
     }
-    property var groupInfo: {
-        for (const g of manager.groups) if (g.id === selectedGroup) return g
-        return null
+    Connections {
+        target: studioRequests
+        function onRequested(request) { studio.handleRequest(request); }
     }
-    function confirmSync(group) {
-        if (!group || !panelInfo || !group.members.includes(selectedPanel)) return
-        syncReview.groupId = group.id
-        syncReview.sourceId = selectedPanel
-        const targets = manager.panels.filter(p => p.id !== selectedPanel && group.members.includes(p.id))
-        syncReview.summary = "Copy " + group.properties.join(", ") + " from " + panelInfo.name
-            + " to " + targets.map(p => p.name).join(", ") + "? Display assignments stay local."
-        if (targets.length && group.properties.length) syncReview.open()
+    function addApplication(identity, pid = 0) {
+        shortcut.sourcePid = pid;
+        shortcut.bundle = pid ? applicationCatalog.appImageInfo(pid) : ({});
+        shortcut.identity = identity;
+        shortcut.open();
     }
-    Dialog {
-        id: syncReview
-        property string groupId
-        property string sourceId
-        property string summary
-        modal: true
-        title: "Apply synchronized settings?"
-        anchors.centerIn: Overlay.overlay
-        width: Math.min(window.width - 60, 440)
-        standardButtons: Dialog.Apply | Dialog.Cancel
-        onApplied: { manager.syncGroup(groupId,sourceId); close() }
-        Label { width: parent.width; wrapMode: Text.Wrap; text: syncReview.summary; textFormat: Text.PlainText }
-    }
-    function choice(options, value) {
-        return Math.max(0, options.map(option => option.toLowerCase().replace(" ", "-")).indexOf(value))
-    }
-    function applyPanel() {
-        if (!panelInfo) return
-        return manager.applyPanel(selectedPanel, {
-            accent: systemAccent.checked ? "" : manualAccent.text.trim(),
-            background: panelBackground.text.trim(), radius: panelRadius.value,
-            name: panelName.text, edge: panelEdge.currentText.toLowerCase(), height: panelHeight.value,
-            lengthMode: panelLengthMode.currentText.toLowerCase(),
-            lengthValue: panelLengthMode.currentText === "Percent" ? panelLengthValue.value * 100 :
-                         panelLengthMode.currentText === "Fixed" ? panelLengthValue.value : 10000,
-            alignment: panelAlignment.currentText.toLowerCase(), margin: floatingMargin.value,
-            visibility: panelVisibility.currentText.toLowerCase().replace(" ", "-"),
-            leftEnd: leftBoundary.value, rightStart: rightBoundary.value,
-            left: leftRegionAlignment.currentText.toLowerCase(),
-            center: centerRegionAlignment.currentText.toLowerCase(),
-            right: rightRegionAlignment.currentText.toLowerCase()
+    ShortcutEditor {
+        catalog: applicationCatalog
+        id: shortcut
+        property double sourcePid: 0
+        onClosed: Qt.callLater(() => {
+            while (!shortcut.visible && studio.queuedRequests.length)
+                studio.handleRequest(studio.queuedRequests.shift());
         })
+        onRegistered: (id, pin) => {
+            if (pin && studio.panel)
+                manager.setLaunchers(studio.panel.id, Array.from(studio.panel.launchers).concat(id).join(","));
+            studio.notice = pin ? "Shortcut created · Apply the panel to save its pin" : "Shortcut created";
+        }
     }
-    function updateLaunchers(items) {
-        if (!panelInfo) return
-        manager.setLaunchers(selectedPanel, items.join(","))
+    Component.onCompleted: {
+        const args = Qt.application.arguments;
+        const requestedPanel = args.find(v => v.startsWith("--panel="))?.slice(8);
+        if (requestedPanel || args.includes("--add-shortcut") || args.some(v => v.startsWith("--edit-menu="))) {
+            handleRequest({panel: requestedPanel || "", menu: args.find(v => v.startsWith("--edit-menu="))?.slice(12) || "",
+                           pin: args.includes("--add-shortcut"), identity: args.find(v => v.startsWith("--associate="))?.slice(12) || "",
+                           pid: Number(args.find(v => v.startsWith("--bundle-pid="))?.slice(13) || 0)});
+            return;
+        }
+        if (args.includes("--smoke-test") && args.includes("--sync-preview")) {
+            const other = manager.clonePanel(panel.id, "Second panel", panel.display);
+            const group = manager.saveGroup("", "Desk displays", [panel.id, other], []);
+            manager.assignComponentGroup(panel.id, "clock", group, {[other]: "clock"});
+            select("right", "clock");
+            openSync();
+            return;
+        }
+        if (Qt.application.arguments.includes("--smoke-test") && Qt.application.arguments.includes("--menu-preview")) {
+            const start = panel?.elements.find(e => e.type === "menu");
+            if (start) {
+                select(start.regionId, start.id);
+                openMenuEditor();
+                const starter = args.find(arg => arg.startsWith("--starter="));
+                if (starter) applyMenuStarter(Presentation.menuStarters[Number(starter.split("=")[1])]);
+                if (args.includes("--header-preview")) {
+                    menuSection = "header";
+                    changeOptions({
+                        header: {
+                            title: "Applications",
+
+                            user: "Alex",
+                            size: 23,
+                            align: "left",
+                            padding: 8,
+                            fill: "#303944",
+                            userColor: "#a8d5b7"
+                        }
+                    });
+                }
+                const photo = args.find(a => a.startsWith("--avatar="));
+                if (photo) {
+                    menuSection = "header";
+                    changeOptions({header: Object.assign({}, options.header, {picture: photo.slice(9), pictureSide: "free", pictureSize: 104, align: "center"})});
+                }
+                if (Qt.application.arguments.includes("--grid-preview")) {
+                    if (!args.includes("--header-preview"))
+                        menuSection = "grid";
+                    changeOptions({
+                        columns: 3,
+                        rowHeight: 86,
+                        favorites: true,
+                        categories: false
+                    });
+                }
+                return;
+            }
+        }
+        if (Qt.application.arguments.includes("--smoke-test") && Qt.application.arguments.includes("--tasks-preview")) {
+            select("center", "tasks");
+            previewCount = args.includes("--labels-preview") ? 3 : 20;
+            if (args.includes("--hover-preview")) {
+                inspector.tab = "Style";
+                simulated = "hover";
+                previewCount = 5;
+            }
+            if (args.includes("--labels-preview"))
+                changeOptions({displayMode: "icons and names", hoverEffect: "glow"});
+            if (args.includes("--distributed-preview"))
+                change({distributed: true});
+            return;
+        }
+        if (!requestedPanel && args.includes("--smoke-test") && args.includes("--clock-preview")) {
+            const clock = panel?.elements.find(e => e.type === "clock");
+            if (clock) select(clock.regionId, clock.id);
+        }
     }
-    function moveLauncher(index, offset) {
-        if (!panelInfo) return
-        let list = Array.from(panelInfo.launchers)
-        const other = index + offset
-        if (other < 0 || other >= list.length) return
-        const tmp = list[index]
-        list[index] = list[other]
-        list[other] = tmp
-        updateLaunchers(list)
+    Connections {
+        target: manager
+        function onStatusChanged() {
+            studio.notice = "";
+        }
     }
-    function removeLauncher(index) {
-        if (!panelInfo) return
-        let list = Array.from(panelInfo.launchers)
-        list.splice(index, 1)
-        updateLaunchers(list)
+    Shortcut {
+        sequences: [StandardKey.Undo]
+        enabled: manager.canUndo
+        onActivated: studio.history(false)
     }
-    function startLivePanel() {
-        if (!panelInfo) return
-        if (applyPanel()) manager.launchPanel(selectedPanel)
+    Shortcut {
+        sequences: [StandardKey.Redo]
+        enabled: manager.canRedo
+        onActivated: studio.history(true)
     }
-    function addLauncher() {
-        if (!panelInfo || !newLauncher.text.trim()) return
-        let list = Array.from(panelInfo.launchers)
-        const candidate = newLauncher.text.trim()
-        if (list.indexOf(candidate) >= 0) return
-        list.push(candidate)
-        updateLaunchers(list)
-        newLauncher.clear()
+    Shortcut {
+        sequences: [StandardKey.Save]
+        onActivated: studio.prompt("Save Preset")
     }
-    property var displayPositions: [{ x: 12, y: 10 }, { x: 330, y: 10 }, { x: 170, y: 230 }]
-    function resetDisplayPositions() {
-        displayPositions = [{ x: 12, y: 10 }, { x: 330, y: 10 }, { x: 170, y: 230 }]
-    }
-    WidgetEditor { id: studio; visible: Qt.application.arguments.includes("--widget-studio") }
-    header: ToolBar {
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 16
-            anchors.rightMargin: 16
-            Label { text: window.width > 900 ? "Another KDE Plasma Taskbar" : "AKPT"; font.pixelSize: 19; font.bold: true }
-            Label { text: "Panel and widget editor"; visible: window.width > 1150; color: palette.text }
-            Item { Layout.fillWidth: true }
-            Button { text: "Undo"; enabled: manager.canUndo; onClicked: manager.undo() }
-            Button { text: "Redo"; enabled: manager.canRedo; onClicked: manager.redo() }
-            Button { text: "Save"; onClicked: { if (page === "panels" && panelInfo && !allDisplays) { if (!applyPanel()) return } manager.saveLayout() } }
-            Button { text: "Widget Studio"; onClicked: studio.show() }
-            Button { text: "Saved files…"; onClicked: savedFilesDialog.open() }
+    onClosing: close => {
+        if (manager.dirty) {
+            close.accepted = false;
+            discard.open();
         }
     }
     Dialog {
-        id: cloneDialog
-        title: "Clone taskbar"
+        id: discard
+        anchors.centerIn: parent
         modal: true
-        anchors.centerIn: Overlay.overlay
-        width: Math.min(window.width - 60, 430)
+        title: "Discard unapplied changes and close?"
+        standardButtons: Dialog.Discard | Dialog.Cancel
+        onDiscarded: {
+            manager.revert();
+            studio.close();
+        }
+    }
+    Dialog {
+        id: confirmation
+        objectName: "studioConfirmation"
+        property string targetId: ""
+        property string targetName
+        readonly property string phase: manager.panelStates[targetId] || ""
+        readonly property bool running: phase === "Recovering" || phase === "Starting" || manager.runtimePanelIds.includes(targetId) || manager.pendingPanelIds.includes(targetId)
+        title: !targetId ? "Clear undo and redo history?" : running ? "Stop and remove panel?" : "Remove panel?"
+        anchors.centerIn: parent
+        width: Math.min(420, studio.width - 32)
+        modal: true
+        contentItem: Label {
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            text: !confirmation.targetId ? "This clears undo and redo for all panels. Your current draft and applied layout stay unchanged."
+                : confirmation.running ? "Stop " + confirmation.targetName + " now and remove it from the draft? Choose Apply to save the removal."
+                : "Remove " + confirmation.targetName + " from this layout? Choose Apply to save the change."
+        }
+        footer: DialogButtonBox {
+            StudioButton {
+                text: "Cancel"
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            StudioButton {
+                objectName: "confirmStudioAction"
+                text: confirmation.running ? "Stop and Remove" : confirmation.targetId ? "Remove Panel" : "Clear History"
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+        onAccepted: {
+            if (!targetId)
+                manager.clearHistory();
+            else
+                manager.removePanel(targetId);
+        }
+    }
+    Dialog {
+        id: nameDialog
+        property string action
+        title: cloning ? "Create a separate taskbar" : action
+        anchors.centerIn: parent
+        readonly property bool cloning: action === "Clone panel"
+        width: cloning ? 420 : 360
+        modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
-        onOpened: {
-            cloneName.text = panelInfo ? panelInfo.name + " (Copy)" : "Taskbar (Copy)"
-            cloneDisplay.currentIndex = Math.max(0, manager.displayNames.indexOf(panelInfo ? panelInfo.display : "Primary Display"))
-        }
-        onAccepted: {
-            const newId = manager.clonePanel(selectedPanel, cloneName.text, cloneDisplay.currentText)
-            if (newId.length) { selectedPanel = newId; page = "panels"; allDisplays = false }
-        }
-        ColumnLayout {
-            width: parent.width
-            spacing: 12
-            Label { text: "Copies launchers, position, and thickness. Sync membership is not copied."; wrapMode: Text.Wrap; Layout.fillWidth: true }
-            Label { text: "New taskbar name" }
-            TextField { id: cloneName; Layout.fillWidth: true }
-            Label { text: "Place on display" }
-            ComboBox { id: cloneDisplay; Layout.fillWidth: true; model: manager.displayNames }
-        }
-    }
-    Dialog {
-        id: savedFilesDialog
-        title: "Saved Another KDE Plasma Taskbar configurations"
-        modal: true
-        anchors.centerIn: Overlay.overlay
-        width: Math.min(window.width - 60, 500)
-        standardButtons: Dialog.Close
-        ColumnLayout {
-            width: parent.width
+        contentItem: ColumnLayout {
             spacing: 10
-            Label { text: "Layout presets"; font.bold: true }
-            RowLayout {
-                TextField { id: presetName; Layout.fillWidth: true; placeholderText: "New preset name" }
-                Button { text: "Save copy"; onClicked: if (manager.savePreset(presetName.text.trim())) presetName.clear() }
-            }
-            RowLayout {
-                ComboBox { id: presetPicker; Layout.fillWidth: true; model: manager.presets }
-                Button {
-                    text: "Restore layout"
-                    enabled: !manager.runtimeActive && presetPicker.currentIndex >= 0
-                    onClicked: if (manager.restorePreset(presetPicker.currentText)) {
-                        selectedPanel = manager.panels[0]?.id ?? ""
-                        selectedGroup = manager.groups[0]?.id ?? ""
-                        savedFilesDialog.close()
-                    }
-                }
-            }
-            Label { text: "Stop all panels to restore. Undo reverses a restore. Presets keep widget references."; wrapMode: Text.Wrap; Layout.fillWidth: true }
-            Label { text: manager.status; wrapMode: Text.Wrap; Layout.fillWidth: true }
-            Label { text: "Current configuration files"; font.bold: true }
-            Label {
+            StudioField {
+                id: nameInput
+                objectName: "dialogName"
                 Layout.fillWidth: true
-                text: manager.savedFiles.length ? manager.savedFiles.join("\n") : "No saved layouts found."
-                wrapMode: Text.WrapAnywhere
+                placeholderText: nameDialog.action === "Import widget" ? "Optional new widget ID" : "Name"
+                onAccepted: nameDialog.accept()
             }
-            Label { text: manager.storagePath; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: palette.mid }
-            Label { text: "Removing these files also resets the taskbar definitions and history. Other files and Plasma settings are untouched."; Layout.fillWidth: true; wrapMode: Text.Wrap }
-            Button { text: "Clear saved configurations…"; enabled: manager.savedFiles.length > 0; onClicked: confirmClearDialog.open() }
+            Label {
+                visible: nameDialog.cloning
+                text: "Display for the new panel"
+            }
+            StudioCombo {
+                id: cloneDisplay
+                objectName: "cloneDisplay"
+                Layout.fillWidth: true
+                model: manager.displayNames
+                visible: nameDialog.cloning
+                Accessible.name: "Display for the new panel"
+            }
+            StudioCheck {
+                id: linkClone
+                objectName: "linkCloneComponents"
+                visible: nameDialog.cloning
+                enabled: !!studio.panel?.elements.length
+                Layout.fillWidth: true
+                text: "Keep all components in sync with the original"
+            }
+            Label {
+                visible: nameDialog.cloning
+                Layout.fillWidth: true
+                color: studio.muted
+                wrapMode: Text.Wrap
+                text: (studio.panel?.mirrorDisplays && cloneDisplay.currentText !== studio.panel.display &&
+                      !studio.panel.excludedDisplays.includes(cloneDisplay.currentText)
+                    ? "This copy replaces the shared taskbar on this display. " : "")
+                    + (linkClone.checked ? "Edit existing components on either panel to update both. Each panel keeps its own layout and new components."
+                    : "Components can be edited independently. The copy inherits the original’s pin and tray sync setting.")
+            }
         }
-    }
-    Dialog {
-        id: removePanelDialog
-        title: "Remove taskbar?"
-        modal: true
-        anchors.centerIn: Overlay.overlay
-        width: Math.min(window.width - 60, 440)
-        standardButtons: Dialog.Yes | Dialog.Cancel
         onAccepted: {
-            const toRemove = pendingRemovalId
-            if (manager.removePanel(toRemove)) {
-                if (selectedPanel === toRemove)
-                    selectedPanel = manager.panels.length ? manager.panels[0].id : ""
+            const n = nameInput.text.trim();
+            if (!n && action !== "Import widget")
+                return;
+            if (action === "Import widget") {
+                if (!widgetStore.importWidget(library.importUrl, n) || !widgetStore.save())
+                    studio.notice = widgetStore.error;
+                else
+                    studio.notice = "Widget added to library";
+            } else if (action === "Save Preset")
+                manager.savePreset(n);
+            else if (action === "Save Theme")
+                manager.saveTheme(studio.panel.id, n);
+            else if (action === "New panel") {
+                if (manager.addPanel(n, studio.panel?.id || ""))
+                    studio.choosePanel(studio.panels[studio.panels.length - 1].id);
+            } else if (action === "Clone panel") {
+                let id = manager.clonePanel(studio.panel.id, n, cloneDisplay.currentText, linkClone.enabled && linkClone.checked);
+                if (id)
+                    studio.choosePanel(id);
+            } else {
+                const root = action === "New widget" ? {
+                    type: "row",
+                    children: [
+                        {
+                            type: "text",
+                            text: n
+                        }
+                    ]
+                } : studio.rootNode;
+                if (widgetStore.publish(n, root, {}))
+                    studio.insert({
+                        type: "widget",
+                        name: n,
+                        plugin: n
+                    }, studio.region?.id || studio.panel.regions[0].id);
+                else
+                    studio.notice = widgetStore.error;
             }
-            pendingRemovalId = ""
-        }
-        onRejected: pendingRemovalId = ""
-        Label {
-            width: parent.width
-            wrapMode: Text.Wrap
-            text: "Delete '" + pendingRemovalName + "' from Another KDE Plasma Taskbar? If this panel is running, its real Wayland surface will be stopped first. The Plasma panel configuration is not changed."
         }
     }
-    Dialog {
-        id: confirmClearDialog
-        title: "Confirm removal"
-        modal: true
-        anchors.centerIn: Overlay.overlay
-        width: Math.min(window.width - 60, 440)
-        standardButtons: Dialog.Yes | Dialog.Cancel
-        onAccepted: {
-            if (manager.clearSavedFiles()) {
-                selectedPanel = "panel-1"
-                selectedGroup = "group-1"
-                savedFilesDialog.close()
-            }
-        }
-        Label {
-            width: parent.width
-            wrapMode: Text.Wrap
-            text: "Remove " + manager.savedFiles.length + " saved Another KDE Plasma Taskbar layout file(s) and restore the starter definitions? This cannot be undone."
-        }
-    }
-    // One outer viewport owns vertical scrolling across both editor sections.
-    // Neither the taskbar inspector nor preview has a nested scrollbar.
-    ScrollView {
-        id: workspaceScroll
+    ColumnLayout {
         anchors.fill: parent
-        contentWidth: availableWidth
-        clip: true
-        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-        ScrollBar.vertical.policy: ScrollBar.AsNeeded
+        spacing: 0
         RowLayout {
-            id: workspaceRow
-            width: workspaceScroll.availableWidth
-            height: Math.max(workspaceScroll.availableHeight, implicitHeight)
-            spacing: 12
-            Frame {
-            Layout.preferredWidth: workspaceScroll.availableWidth < 980 ? 205 : 250
-            Layout.minimumWidth: 178
-            Layout.fillHeight: true
-            ColumnLayout {
-                anchors.fill: parent
-                Label { text: "Workspace"; font.bold: true }
-                Button { text: "Taskbars"; Layout.fillWidth: true; onClicked: { page = "panels"; allDisplays = false } }
-                Button { text: "All displays"; Layout.fillWidth: true; onClicked: { page = "panels"; allDisplays = true } }
-                Button { text: "Sync groups"; Layout.fillWidth: true; onClicked: page = "groups" }
-                Rectangle { height: 1; Layout.fillWidth: true; color: palette.mid }
-                Label { text: page === "panels" ? "Create taskbar" : "Create sync group"; font.bold: true }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 4
-                    Button {
-                        text: "+ New"
-                        highlighted: true
-                        enabled: newName.text.trim().length > 0
-                        palette.buttonText: "#76d592"
-                        ToolTip.visible: hovered
-                        ToolTip.text: page === "panels" ? "Create a named taskbar" : "Create a named sync group"
-                        onClicked: window.createNamedObject()
-                    }
-                    TextField {
-                        id: newName
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        placeholderText: page === "panels" ? "Taskbar name" : "Group name"
-                        onAccepted: window.createNamedObject()
-                    }
-                }
-                Rectangle { height: 1; Layout.fillWidth: true; color: palette.mid }
-                Label { text: page === "panels" ? "Taskbars" : "Named groups"; font.bold: true }
-                ListView {
-                    Layout.fillHeight: true
-                    Layout.fillWidth: true
-                    clip: true
-                    spacing: 4
-                    model: page === "panels" ? manager.panels : manager.groups
-                    delegate: RowLayout {
-                        required property var modelData
-                        width: ListView.view.width
-                        spacing: 4
-                        Button {
-                            Layout.fillWidth: true
-                            text: modelData.name
-                            highlighted: page === "panels" ? selectedPanel === modelData.id : selectedGroup === modelData.id
-                            onClicked: {
-                                if (page === "panels") { selectedPanel = modelData.id; allDisplays = false }
-                                else selectedGroup = modelData.id
-                            }
-                        }
-                        Button {
-                            visible: page === "panels"
-                            text: "✕"
-                            palette.buttonText: "#ed6b6b"
-                            Layout.preferredWidth: 40
-                            ToolTip.visible: hovered
-                            ToolTip.text: "Remove this taskbar"
-                            onClicked: window.askRemovePanel(modelData.id, modelData.name)
-                        }
-                    }
-                }
-                Label { text: "Display assignment uses detected outputs."; wrapMode: Text.Wrap; Layout.fillWidth: true; color: palette.text; font.pixelSize: 11 }
-            }
-        }
-        Frame {
             Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            Layout.preferredHeight: page === "panels" && !allDisplays ? panelEditorGrid.implicitHeight + 24 : Math.max(720,workspaceScroll.availableHeight)
-            Layout.fillHeight: true
-            StackLayout {
-                anchors.fill: parent
-                currentIndex: page === "groups" ? 1 : (allDisplays ? 2 : 0)
-                GridLayout {
-                    id: panelEditorGrid
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.alignment: Qt.AlignTop
-                    columns: workspaceScroll.availableWidth >= 1250 ? 2 : 1
-                    columnSpacing: 10
-                    rowSpacing: 10
-                    Item {
-                        id: editorScroll
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 500
-                        Layout.minimumWidth: 0
-                        Layout.fillHeight: false
-                        Layout.alignment: Qt.AlignTop
-                        Layout.preferredHeight: editorContent.implicitHeight
-                        implicitHeight: editorContent.implicitHeight
-                        clip: false
-                    ColumnLayout {
-                        id: editorContent
-                        width: editorScroll.width
-                        spacing: 12
-                        RowLayout {
-                            Label { text: "Taskbar inspector"; font.pixelSize: 23; font.bold: true; Layout.fillWidth: true }
-                            Button {
-                                property bool live: manager.runtimePanelIds.includes(selectedPanel)
-                                text: live ? "Stop panel" : "Start panel"
-                                enabled: !!panelInfo && (live || manager.runtimeAvailable)
-                                highlighted: true
-                                onClicked: live ? manager.stopPanel(selectedPanel) : window.startLivePanel()
-                            }
-                        }
-                        Label { text: panelInfo ? panelInfo.display + " · " + panelInfo.id : "Select a taskbar"; color: palette.text }
-                        Label { text: manager.status; Layout.fillWidth: true; wrapMode: Text.Wrap; color: palette.text; font.pixelSize: 12 }
-                        Label { text: "Friendly name" }
-                        TextField { id: panelName; Layout.fillWidth: true; text: panelInfo ? panelInfo.name : "" }
-                        RowLayout {
-                            Label { text: "Display" }
-                            ComboBox {
-                                id: assignedDisplay
-                                Layout.maximumWidth: 220
-                                model: manager.displayNames
-                                currentIndex: Math.max(0, manager.displayNames.indexOf(panelInfo ? panelInfo.display : "Primary Display"))
-                                onActivated: { if (panelInfo) manager.setPanelDisplay(selectedPanel, currentText) }
-                            }
-                        }
-                        RowLayout {
-                            Label { text: "Edge" }
-                            ComboBox {
-                                id: panelEdge
-                                Layout.maximumWidth: 200
-                                model: ["Bottom", "Top", "Left", "Right"]
-                                currentIndex: Math.max(0, ["bottom","top","left","right"].indexOf(panelInfo?.edge ?? "bottom"))
-                            }
-                            Label { text: "Thickness" }
-                            SpinBox { id: panelHeight; from: 16; to: 256; value: panelInfo ? panelInfo.height : 44 }
-                        }
-                        Label { text: "Panel surface"; font.bold: true }
-                        GridLayout {
-                            Layout.fillWidth: true
-                            columns: 4
-                            Label { text: "Length" }
-                            ComboBox {
-                                id: panelLengthMode
-                                model: ["Fill", "Percent", "Fixed", "Fit"]
-                                currentIndex: window.choice(model, panelInfo?.lengthMode ?? "fill")
-                            }
-                            SpinBox {
-                                id: panelLengthValue
-                                from: panelLengthMode.currentText === "Fixed" ? 64 : 10
-                                to: panelLengthMode.currentText === "Fixed" ? 16384 : 100
-                                value: panelInfo ? (panelInfo.lengthMode === "percent" ? Math.round(panelInfo.lengthValue / 100) : panelInfo.lengthValue) : 100
-                                enabled: panelLengthMode.currentText === "Percent" || panelLengthMode.currentText === "Fixed"
-                            }
-                            Label { text: panelLengthMode.currentText === "Percent" ? "%" : panelLengthMode.currentText === "Fixed" ? "px" : "" }
-                            Label { text: "Alignment" }
-                            ComboBox {
-                                id: panelAlignment
-                                model: ["Start", "Center", "End"]
-                                currentIndex: window.choice(model, panelInfo?.alignment ?? "center")
-                            }
-                            Label { text: "Floating gap" }
-                            SpinBox { id: floatingMargin; from: 0; to: 256; value: panelInfo ? panelInfo.floatingMargin : 0 }
-                            Label { text: "Visibility" }
-                            ComboBox {
-                                id: panelVisibility
-                                model: ["Always", "Autohide", "Dodge Windows"]
-                                currentIndex: window.choice(model, panelInfo?.visibility ?? "always")
-                                Layout.columnSpan: 3
-                            }
-                        }
-                        Label { text: "Panel appearance"; font.bold: true }
-                        RowLayout {
-                            CheckBox { id: systemAccent; text: "Desktop accent"; checked: !panelInfo?.style.accent }
-                            TextField {
-                                id: manualAccent
-                                Layout.fillWidth: true
-                                enabled: !systemAccent.checked
-                                text: panelInfo?.style.accent || appearance.accent.toString()
-                                placeholderText: "#RRGGBB"
-                            }
-                        }
-                        RowLayout {
-                            Label { text: "Fill" }
-                            TextField { id: panelBackground; text: panelInfo?.style.background ?? "#ed1a1d24"; Layout.fillWidth: true; placeholderText: "#AARRGGBB" }
-                            Label { text: "Corners" }
-                            SpinBox {
-                                id: panelRadius; from: -1; to: 128; value: panelInfo?.style.radius ?? -1
-                                textFromValue: value => value < 0 ? "Auto" : String(value)
-                            }
-                        }
-                        Label { text: "Regions"; font.bold: true }
-                        Label {
-                            Layout.fillWidth: true
-                            wrapMode: Text.Wrap
-                            color: palette.text
-                            text: "Boundaries are percentages of the panel's usable length. Contents align inside their own region, so resizing the panel does not scramble the layout."
-                        }
-                        GridLayout {
-                            Layout.fillWidth: true
-                            columns: 4
-                            Label { text: "Left ends" }
-                            SpinBox { id: leftBoundary; from: 5; to: rightBoundary.value - 5; value: panelInfo && panelInfo.regions.length >= 3 ? Math.round(panelInfo.regions[0].end / 100) : 20 }
-                            Label { text: "Right starts" }
-                            SpinBox { id: rightBoundary; from: leftBoundary.value + 5; to: 95; value: panelInfo && panelInfo.regions.length >= 3 ? Math.round(panelInfo.regions[2].start / 100) : 80 }
-                            Label { text: "Left contents" }
-                            ComboBox { id: leftRegionAlignment; model: ["Start", "Center", "End", "Stretch"]; currentIndex: window.choice(model, panelInfo?.regions[0]?.alignment ?? "start") }
-                            Label { text: "Center contents" }
-                            ComboBox { id: centerRegionAlignment; model: ["Start", "Center", "End", "Stretch"]; currentIndex: window.choice(model, panelInfo?.regions[1]?.alignment ?? "center") }
-                            Label { text: "Right contents" }
-                            ComboBox { id: rightRegionAlignment; model: ["Start", "Center", "End", "Stretch"]; currentIndex: window.choice(model, panelInfo?.regions[2]?.alignment ?? "end") }
-                        }
-                        Label { text: "Pinned launchers (ordered desktop IDs)"; font.bold: true }
-                        Frame {
-                            Layout.fillWidth: true
-                            ColumnLayout {
-                                width: parent.width
-                                spacing: 4
-                                Repeater {
-                                    model: panelInfo ? panelInfo.launchers : []
-                                    delegate: RowLayout {
-                                        required property string modelData
-                                        required property int index
-                                        Layout.fillWidth: true
-                                        Label { text: (index + 1) + "."; color: palette.mid }
-                                        Label { text: modelData; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideMiddle }
-                                        Button { text: "↑"; Layout.preferredWidth: 35; enabled: index > 0; onClicked: window.moveLauncher(index, -1) }
-                                        Button { text: "↓"; Layout.preferredWidth: 35; enabled: panelInfo && index < panelInfo.launchers.length - 1; onClicked: window.moveLauncher(index, 1) }
-                                        Button { text: "✕"; Layout.preferredWidth: 35; palette.buttonText: "#ed6b6b"; onClicked: window.removeLauncher(index) }
-                                    }
-                                }
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    TextField { id: newLauncher; Layout.fillWidth: true; Layout.minimumWidth: 0; placeholderText: "org.example.App.desktop"; onAccepted: window.addLauncher() }
-                                    Button { text: "Add"; enabled: newLauncher.text.trim().length > 0; onClicked: window.addLauncher() }
-                                }
-                            }
-                        }
-                        Label { text: "Panel components"; font.bold: true }
-                        Frame {
-                            Layout.fillWidth: true
-                            ColumnLayout {
-                                width: parent.width
-                                spacing: 4
-                                Repeater {
-                                    model: panelInfo ? panelInfo.elements : []
-                                    delegate: RowLayout {
-                                        required property var modelData
-                                        required property int index
-                                        Layout.fillWidth: true
-                                        Label { text: (index + 1) + "."; color: palette.mid }
-                                        Label { text: modelData.label + "  [" + modelData.type + " · " + modelData.regionId + "]"; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight;
-                                            ToolTip.visible: hover.hovered; ToolTip.text: modelData.plugin.length ? modelData.plugin : modelData.type
-                                            HoverHandler { id: hover }
-                                        }
-                                        ComboBox {
-                                            model: panelInfo ? panelInfo.regions.map(r => r.id) : []
-                                            currentIndex: Math.max(0, model.indexOf(modelData.regionId))
-                                            Layout.preferredWidth: 92
-                                            onActivated: manager.setElementRegion(selectedPanel, modelData.id, currentText)
-                                        }
-                                        Button { text: "↑"; Layout.preferredWidth: 35; enabled: index > 0; onClicked: manager.moveElement(selectedPanel, modelData.id, -1) }
-                                        Button { text: "↓"; Layout.preferredWidth: 35; enabled: panelInfo && index < panelInfo.elements.length - 1; onClicked: manager.moveElement(selectedPanel, modelData.id, 1) }
-                                        Button { text: "✕"; Layout.preferredWidth: 35; palette.buttonText: "#ed6b6b"; onClicked: manager.removeElement(selectedPanel, modelData.id) }
-                                    }
-                                }
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    ComboBox { id: newElementType; model: ["Menu", "Launchers", "Spacer", "Separator", "Clock", "Tray", "Widget"]; Layout.preferredWidth: 120 }
-                                    TextField { id: newElementLabel; placeholderText: "Element name"; Layout.fillWidth: true; Layout.minimumWidth: 0 }
-                                }
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    ComboBox {
-                                        id: newElementPlugin
-                                        visible: newElementType.currentText === "Widget"
-                                        editable: true
-                                        model: widgetStore.ids
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        ToolTip.visible: hovered
-                                        ToolTip.text: "Choose a built-in live widget or type another provider ID"
-                                    }
-                                    ComboBox { id: newElementRegion; model: panelInfo ? panelInfo.regions.map(r => r.id) : []; Layout.preferredWidth: 105 }
-                                    Button {
-                                        text: "+ Add element"
-                                        enabled: !!panelInfo && newElementLabel.text.trim().length > 0 && (newElementType.currentText !== "Widget" || newElementPlugin.editText.trim().length > 0)
-                                        onClicked: {
-                                            if (manager.addElement(selectedPanel, newElementType.currentText.toLowerCase(), newElementLabel.text.trim(), newElementPlugin.editText.trim(), newElementRegion.currentText)) {
-                                                newElementLabel.clear(); newElementPlugin.currentIndex = 0
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Flow {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            spacing: 6
-                            Button { text: "Apply changes"; enabled: !!panelInfo; onClicked: window.applyPanel() }
-                            Button { text: "■ Stop all"; visible: manager.runtimeActive; onClicked: manager.stopAllPanels() }
-                            Button { text: "Clone taskbar…"; enabled: !!panelInfo; onClicked: cloneDialog.open() }
-                            Button { text: "✕ Delete definition"; palette.buttonText: "#ed6b6b"; enabled: !!panelInfo; onClicked: window.askRemovePanel(selectedPanel, panelInfo.name) }
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            wrapMode: Text.Wrap
-                            color: manager.runtimePanelIds.includes(selectedPanel) ? palette.highlight : palette.mid
-                            text: manager.runtimePanelIds.includes(selectedPanel) ? "This definition is live. Right-click the rendered bar for an emergency Close action."
-                                : manager.runtimeActive ? manager.runtimePanelIds.length + " other Another KDE Plasma Taskbar panel(s) are live."
-                                : manager.runtimeAvailable ? "No standalone Another KDE Plasma Taskbar panel is running." : "Standalone panel runtime is unavailable in this build."
-                        }
-                        Rectangle { Layout.fillWidth: true; height: 1; color: palette.mid }
-                        Label { text: "Your Plasma panel stays in place."; wrapMode: Text.Wrap; Layout.fillWidth: true; color: palette.text }
-                        Item { Layout.fillHeight: true }
-                    }
-                }
-                    Item {
-                        id: sideScroll
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 440
-                        Layout.minimumWidth: 0
-                        Layout.fillHeight: false
-                        Layout.alignment: Qt.AlignTop
-                        Layout.preferredHeight: sideContent.implicitHeight
-                        implicitHeight: sideContent.implicitHeight
-                        clip: false
-                        ColumnLayout {
-                            id: sideContent
-                            width: sideScroll.width
-                            spacing: 10
-                        Label { text: panelInfo && panelInfo.elements.length ? "Layout preview · " + panelInfo.elements.map(e => e.label).join("  |  ") : "Layout preview"; font.bold: true; Layout.fillWidth: true; elide: Text.ElideRight }
-                        Rectangle {
-                            id: previewCanvas
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            implicitHeight: 180
-                            clip: true
-                            color: palette.base
-                            border.color: palette.mid
-                            radius: 7
-                            // The inspector previews the uncommitted selection too.
-                            readonly property string previewEdge: panelEdge.currentText.toLowerCase()
-                            readonly property bool vertical: previewEdge === "left" || previewEdge === "right"
-                            readonly property int thickness: Math.min(95, Math.max(16, panelHeight.value))
-                            readonly property int previewMargin: 14
-                            readonly property int surfaceGap: Math.min(24, Math.round(floatingMargin.value / 5))
-                            readonly property real panelFraction: panelLengthMode.currentText === "Percent" ? panelLengthValue.value / 100
-                                : panelLengthMode.currentText === "Fixed" ? Math.min(1, panelLengthValue.value / 1920)
-                                : panelLengthMode.currentText === "Fit" ? 0.55 : 1
-                            readonly property int itemPadding: Math.max(4, Math.round(thickness * 0.15))
-                            readonly property int itemSpacing: Math.max(4, Math.round(thickness * 0.10))
-                            readonly property int iconSize: Math.max(10, Math.min(40, thickness - (itemPadding * 2)))
-                            readonly property var owningGroups: manager.groups.filter(g => panelInfo && g.members.includes(selectedPanel) && g.properties.includes("launchers"))
-                            readonly property string ownerDescription: owningGroups.length ? "Pinned launchers synced by: " + owningGroups.map(g => g.name).join(", ") : "Pinned launchers are local to this panel"
-                            readonly property int traySpace: Math.max(8, Math.round(iconSize * 0.65)) + itemPadding * 2 + itemSpacing
-                            readonly property int availableLength: Math.max(0, ((vertical ? previewBar.height : previewBar.width) - itemPadding * 2) * (rightBoundary.value - leftBoundary.value) / 100 - itemPadding * 2)
-                            readonly property int launcherCapacity: Math.max(0, Math.floor((availableLength + itemSpacing) / (iconSize + itemSpacing)))
-                            readonly property int launcherCount: panelInfo ? panelInfo.launchers.length : 0
-                            readonly property int visibleLaunchers: Math.min(launcherCount, Math.max(0, launcherCapacity - (launcherCount > launcherCapacity ? 1 : 0)))
-                            readonly property int hiddenLaunchers: launcherCount - visibleLaunchers
-                            readonly property int iconRadius: Math.max(3, Math.round(iconSize * 0.18))
-                            Rectangle {
-                                id: previewBar
-                                width: previewCanvas.vertical ? Math.min(previewCanvas.thickness, Math.max(0, previewCanvas.width - 2 * previewCanvas.previewMargin)) : Math.max(64, (previewCanvas.width - 2 * previewCanvas.previewMargin) * previewCanvas.panelFraction)
-                                height: previewCanvas.vertical ? Math.max(64, (previewCanvas.height - 2 * previewCanvas.previewMargin) * previewCanvas.panelFraction) : Math.min(previewCanvas.thickness, Math.max(0, previewCanvas.height - 2 * previewCanvas.previewMargin))
-                                x: previewCanvas.vertical ? (previewCanvas.previewEdge === "right" ? previewCanvas.width - width - previewCanvas.previewMargin - previewCanvas.surfaceGap : previewCanvas.previewMargin + previewCanvas.surfaceGap)
-                                     : panelAlignment.currentText === "Start" ? previewCanvas.previewMargin
-                                     : panelAlignment.currentText === "End" ? previewCanvas.width - width - previewCanvas.previewMargin
-                                     : (previewCanvas.width - width) / 2
-                                y: !previewCanvas.vertical ? (previewCanvas.previewEdge === "bottom" ? previewCanvas.height - height - previewCanvas.previewMargin - previewCanvas.surfaceGap : previewCanvas.previewMargin + previewCanvas.surfaceGap)
-                                     : panelAlignment.currentText === "Start" ? previewCanvas.previewMargin
-                                     : panelAlignment.currentText === "End" ? previewCanvas.height - height - previewCanvas.previewMargin
-                                     : (previewCanvas.height - height) / 2
-                                radius: Math.max(6, Math.round(Math.min(width, height) * 0.18))
-                                color: palette.button
-                                border.color: palette.highlight
-
-                                Item {
-                                    id: previewContents
-                                    anchors.fill: parent
-                                    anchors.margins: previewCanvas.itemPadding
-                                    clip: true
-                                    readonly property int trayIconSize: Math.max(8, Math.round(previewCanvas.iconSize * 0.65))
-                                    function region(regionId) {
-                                        if (!panelInfo) return { start: 0, end: 10000, alignment: "start" }
-                                        for (const item of panelInfo.regions) if (item.id === regionId) return item
-                                        return { start: 0, end: 10000, alignment: "start" }
-                                    }
-                                    function regionStart(regionId) {
-                                        return (previewCanvas.vertical ? height : width) * region(regionId).start / 10000
-                                    }
-                                    function regionLength(regionId) {
-                                        const item = region(regionId)
-                                        return (previewCanvas.vertical ? height : width) * (item.end - item.start) / 10000
-                                    }
-                                    function contentStart(regionId, contentLength) {
-                                        const item = region(regionId)
-                                        const available = regionLength(regionId)
-                                        if (item.alignment === "end") return regionStart(regionId) + Math.max(0, available - contentLength)
-                                        if (item.alignment === "center") return regionStart(regionId) + Math.max(0, (available - contentLength) / 2)
-                                        return regionStart(regionId)
-                                    }
-
-                                    Repeater {
-                                        model: panelInfo ? panelInfo.regions : []
-                                        delegate: Rectangle {
-                                            required property var modelData
-                                            x: previewCanvas.vertical ? 0 : previewContents.width * modelData.start / 10000
-                                            y: previewCanvas.vertical ? previewContents.height * modelData.start / 10000 : 0
-                                            width: previewCanvas.vertical ? previewContents.width : previewContents.width * (modelData.end - modelData.start) / 10000
-                                            height: previewCanvas.vertical ? previewContents.height * (modelData.end - modelData.start) / 10000 : previewContents.height
-                                            color: "transparent"
-                                            border.color: palette.mid
-                                            opacity: 0.65
-                                            Label { anchors.left: parent.left; anchors.top: parent.top; anchors.margins: 2; text: modelData.name; font.pixelSize: 8; opacity: 0.7 }
-                                        }
-                                    }
-
-                                    Repeater {
-                                        model: panelInfo ? panelInfo.regions : []
-                                        delegate: Item {
-                                            id: regionElementDelegate
-                                            required property var modelData
-                                            anchors.fill: parent
-                                            Row {
-                                                visible: !previewCanvas.vertical
-                                                spacing: 3
-                                                x: previewContents.contentStart(regionElementDelegate.modelData.id, width)
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                Repeater {
-                                                    model: panelInfo ? panelInfo.elements.filter(e => e.regionId === regionElementDelegate.modelData.id && e.type !== "launchers" && e.type !== "tray") : []
-                                                    delegate: Rectangle {
-                                                        required property var modelData
-                                                        width: modelData.type === "separator" ? 2 : Math.max(12, previewCanvas.iconSize * 0.65)
-                                                        height: Math.min(previewCanvas.iconSize * 0.65, previewContents.height)
-                                                        radius: modelData.type === "separator" ? 0 : 3
-                                                        color: modelData.type === "separator" ? palette.mid : palette.highlight
-                                                        opacity: 0.55
-                                                        ToolTip.visible: elementPreviewHover.hovered
-                                                        ToolTip.text: modelData.label + "\n" + modelData.regionId + " region"
-                                                        HoverHandler { id: elementPreviewHover }
-                                                    }
-                                                }
-                                            }
-                                            Column {
-                                                visible: previewCanvas.vertical
-                                                spacing: 3
-                                                y: previewContents.contentStart(regionElementDelegate.modelData.id, height)
-                                                anchors.horizontalCenter: parent.horizontalCenter
-                                                Repeater {
-                                                    model: panelInfo ? panelInfo.elements.filter(e => e.regionId === regionElementDelegate.modelData.id && e.type !== "launchers" && e.type !== "tray") : []
-                                                    delegate: Rectangle {
-                                                        required property var modelData
-                                                        width: Math.min(previewCanvas.iconSize * 0.65, previewContents.width)
-                                                        height: modelData.type === "separator" ? 2 : Math.max(12, previewCanvas.iconSize * 0.65)
-                                                        radius: modelData.type === "separator" ? 0 : 3
-                                                        color: modelData.type === "separator" ? palette.mid : palette.highlight
-                                                        opacity: 0.55
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    // Explicit orientation layouts keep every icon within the vertical bar.
-                                    Column {
-                                        visible: previewCanvas.vertical
-                                        anchors.left: parent.left
-                                        y: previewContents.contentStart("center", height)
-                                        spacing: previewCanvas.itemSpacing
-                                        Repeater {
-                                            model: panelInfo ? panelInfo.launchers.slice(0, previewCanvas.visibleLaunchers) : []
-                                            delegate: Rectangle {
-                                                width: Math.min(previewCanvas.iconSize, previewContents.width)
-                                                height: width
-                                                radius: previewCanvas.iconRadius
-                                                color: palette.highlight
-                                                opacity: 0.75
-                                                ToolTip.visible: verticalMouse.containsMouse
-                                                ToolTip.text: modelData + "\n" + previewCanvas.ownerDescription
-                                                MouseArea { id: verticalMouse; anchors.fill: parent; hoverEnabled: true }
-                                            }
-                                        }
-                                        Rectangle {
-                                            visible: previewCanvas.hiddenLaunchers > 0
-                                            width: Math.min(previewCanvas.iconSize, previewContents.width)
-                                            height: width
-                                            radius: previewCanvas.iconRadius
-                                            color: palette.mid
-                                            Label { anchors.centerIn: parent; text: "+" + previewCanvas.hiddenLaunchers; font.pixelSize: 10 }
-                                            ToolTip.visible: overflowVertical.containsMouse
-                                            ToolTip.text: previewCanvas.hiddenLaunchers + " more launcher(s)"
-                                            MouseArea { id: overflowVertical; anchors.fill: parent; hoverEnabled: true }
-                                        }
-                                    }
-                                    Column {
-                                        visible: previewCanvas.vertical
-                                        // Grey squares represent a decorative mock system tray,
-                                        // never additional hidden launchers.
-                                        anchors.horizontalCenter: parent.horizontalCenter
-                                        y: previewContents.contentStart("right", height)
-                                        spacing: Math.max(2, Math.floor(previewCanvas.itemSpacing / 2))
-                                        Rectangle {
-                                            width: Math.min(previewContents.trayIconSize, previewContents.width)
-                                            height: width
-                                            radius: 3
-                                            color: palette.mid
-                                            opacity: 0.65
-                                            ToolTip.visible: verticalTrayHover.containsMouse
-                                            ToolTip.text: "Live runtime uses registered StatusNotifier items"
-                                            MouseArea { id: verticalTrayHover; anchors.fill: parent; hoverEnabled: true }
-                                        }
-                                    }
-                                    Row {
-                                        visible: !previewCanvas.vertical
-                                        x: previewContents.contentStart("center", width)
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        spacing: previewCanvas.itemSpacing
-                                        Repeater {
-                                            model: panelInfo ? panelInfo.launchers.slice(0, previewCanvas.visibleLaunchers) : []
-                                            delegate: Rectangle {
-                                                width: Math.min(previewCanvas.iconSize, previewContents.height)
-                                                height: width
-                                                radius: previewCanvas.iconRadius
-                                                color: palette.highlight
-                                                opacity: 0.75
-                                                ToolTip.visible: horizontalMouse.containsMouse
-                                                ToolTip.text: modelData + "\n" + previewCanvas.ownerDescription
-                                                MouseArea { id: horizontalMouse; anchors.fill: parent; hoverEnabled: true }
-                                            }
-                                        }
-                                    }
-                                    Row {
-                                        visible: !previewCanvas.vertical
-                                        x: previewContents.contentStart("right", width)
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        spacing: previewCanvas.itemSpacing
-                                        Rectangle {
-                                            width: Math.min(previewContents.trayIconSize, previewContents.height)
-                                            height: width
-                                            radius: 3
-                                            color: palette.mid
-                                            opacity: 0.65
-                                            ToolTip.visible: horizontalTrayHover.containsMouse
-                                            ToolTip.text: "Live runtime uses registered StatusNotifier items"
-                                            MouseArea { id: horizontalTrayHover; anchors.fill: parent; hoverEnabled: true }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Label { text: "Ordered panel element map"; visible: !!panelInfo && panelInfo.elements.length > 0; font.bold: true; Layout.fillWidth: true }
-                        Flow {
-                            Layout.fillWidth: true
-                            width: parent.width
-                            spacing: 5
-                            visible: !!panelInfo && panelInfo.elements.length > 0
-                            Repeater {
-                                model: panelInfo ? panelInfo.elements : []
-                                delegate: Rectangle {
-                                    required property var modelData
-                                    color: palette.button
-                                    border.color: palette.mid
-                                    radius: 4
-                                    implicitHeight: 28
-                                    implicitWidth: elementLabel.implicitWidth + 18
-                                    Label {
-                                        id: elementLabel
-                                        anchors.centerIn: parent
-                                        text: modelData.type === "spacer" ? "↔ " + modelData.label : modelData.label
-                                        font.pixelSize: 11
-                                    }
-                                    ToolTip.visible: elementHover.hovered
-                                    ToolTip.text: modelData.type + (modelData.plugin ? "\n" + modelData.plugin : "") + "\nLayout preview"
-                                    HoverHandler { id: elementHover }
-                                }
-                            }
-                        }
-                        Label { text: "Preview: colored squares represent pinned launchers and +N indicates overflow. Start the definition to see live tasks and tray items."; wrapMode: Text.Wrap; Layout.fillWidth: true; color: palette.text }
-                        Label {
-                            text: previewCanvas.ownerDescription
-                            color: previewCanvas.owningGroups.length ? palette.highlight : palette.mid
-                            wrapMode: Text.Wrap
-                            Layout.fillWidth: true
-                        }
-                            Rectangle { height: 1; Layout.fillWidth: true; color: palette.mid }
-                            Label { text: "Sync groups for this taskbar"; font.pixelSize: 18; font.bold: true }
-                            Label { text: "Change membership here without switching pages."; color: palette.text; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                            Repeater {
-                                model: manager.groups
-                                delegate: Frame {
-                                    required property var modelData
-                                    Layout.fillWidth: true
-                                    ColumnLayout {
-                                        width: parent.width
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            CheckBox {
-                                                id: membership
-                                                text: modelData.name
-                                                enabled: !!panelInfo
-                                                checked: !!panelInfo && modelData.members.includes(selectedPanel)
-                                                Layout.fillWidth: true
-                                                ToolTip.visible: hovered
-                                                ToolTip.text: "Controls: " + modelData.properties.join(", ")
-                                                onClicked: {
-                                                    let members = Array.from(modelData.members)
-                                                    if (checked && !members.includes(selectedPanel)) members.push(selectedPanel)
-                                                    if (!checked) members = members.filter(id => id !== selectedPanel)
-                                                    if (!manager.setGroupMembers(modelData.id, members)) checked = !checked
-                                                }
-                                            }
-                                            Button {
-                                                text: "Sync now"
-                                                enabled: membership.checked && modelData.members.length > 1 && modelData.properties.length > 0
-                                                onClicked: window.confirmSync(modelData)
-                                                ToolTip.visible: hovered
-                                                ToolTip.text: "Review which settings will be copied"
-                                            }
-                                        }
-                                        Label { text: "Shared settings: " + modelData.properties.join(", "); color: palette.text; Layout.fillWidth: true; wrapMode: Text.Wrap }
-                                    }
-                                }
-                            }
-                            Label { text: "Each domain can belong to only one group per panel, preventing competing owners."; color: palette.mid; Layout.fillWidth: true; wrapMode: Text.Wrap }
-                            Item { Layout.fillHeight: true }
-                        }
-                    }
-                }
-                ScrollView {
-                    clip: true
-                    ColumnLayout {
-                        width: parent.width
-                        spacing: 12
-                        Label { text: "Sync-group inspector"; font.pixelSize: 23; font.bold: true }
-                        Label { text: groupInfo ? groupInfo.id : "Select a group"; color: palette.mid }
-                        TextField { id: groupName; Layout.fillWidth: true; text: groupInfo ? groupInfo.name : ""; placeholderText: "Group name" }
-                        Button { text: "Rename group"; enabled: !!groupInfo; onClicked: manager.renameGroup(selectedGroup, groupName.text) }
-                        Label { text: "Group members"; font.bold: true }
-                        Repeater {
-                            model: manager.panels
-                            delegate: CheckBox {
-                                required property var modelData
-                                text: modelData.name
-                                checked: !!groupInfo && groupInfo.members.includes(modelData.id)
-                                onClicked: {
-                                    if (!groupInfo) return
-                                    let updated = Array.from(groupInfo.members)
-                                    if (checked && !updated.includes(modelData.id)) updated.push(modelData.id)
-                                    if (!checked) updated = updated.filter(x => x !== modelData.id)
-                                    if (!manager.setGroupMembers(selectedGroup, updated)) checked = !checked
-                                }
-                            }
-                        }
-                        Label { text: "Synchronized domains"; font.bold: true }
-                        Repeater {
-                            model: [
-                                { label: "Pinned launchers", domain: "launchers" },
-                                { label: "Background, accent and corners", domain: "style" },
-                                { label: "Edge and thickness", domain: "geometry" },
-                                { label: "Length, alignment, floating and visibility", domain: "behavior" },
-                                { label: "Region boundaries and alignment", domain: "regions" },
-                                { label: "Ordered panel elements", domain: "elements" }
-                            ]
-                            delegate: CheckBox {
-                                required property var modelData
-                                text: modelData.label
-                                checked: !!groupInfo && groupInfo.properties.includes(modelData.domain)
-                                enabled: !!groupInfo
-                                onClicked: {
-                                    if (!groupInfo) return
-                                    let updated = Array.from(groupInfo.properties)
-                                    if (checked && !updated.includes(modelData.domain)) updated.push(modelData.domain)
-                                    if (!checked) updated = updated.filter(x => x !== modelData.domain)
-                                    if (!updated.length || !manager.setGroupProperties(selectedGroup, updated)) checked = !checked
-                                }
-                            }
-                        }
-                        RowLayout {
-                            Button { text: "Sync from selected taskbar"; enabled: !!groupInfo && !!panelInfo && groupInfo.members.includes(selectedPanel) && groupInfo.members.length > 1 && groupInfo.properties.length > 0; onClicked: window.confirmSync(groupInfo) }
-                            Button { text: "Remove group"; enabled: !!groupInfo; onClicked: { manager.removeGroup(selectedGroup); selectedGroup = manager.groups.length ? manager.groups[0].id : "" } }
-                        }
-                        Item { Layout.fillHeight: true }
-                    }
-                }
-                ScrollView {
-                    clip: true
-                    ColumnLayout {
-                        width: parent.width
-                        spacing: 14
-                        Label { text: "All displays"; font.pixelSize: 23; font.bold: true }
-                        Label { text: "A layout preview of detected displays and their Another KDE Plasma Taskbar definitions. Click a taskbar to edit it."; wrapMode: Text.Wrap; Layout.fillWidth: true; color: palette.text }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Label { text: "Drag display previews to arrange them (session-only)."; Layout.fillWidth: true; color: palette.mid }
-                            Button { text: "Reset arrangement"; onClicked: window.resetDisplayPositions() }
-                        }
-                        Item {
-                            Layout.fillWidth: true
-                            implicitHeight: 440
-                            Repeater {
-                                model: manager.displayNames
-                                delegate: Rectangle {
-                                    id: displayCard
-                                    required property string modelData
-                                    required property int index
-                                    width: 292; height: 190
-                                    x: window.displayPositions[index]?.x ?? 12 + (index % 2) * 318
-                                    y: window.displayPositions[index]?.y ?? 10 + Math.floor(index / 2) * 220
-                                    radius: 7
-                                    color: palette.button
-                                    border.color: palette.mid
-                                    z: displayDrag.active ? 10 : 0
-                                    Text { text: displayCard.modelData + "  ⋮⋮"; color: palette.buttonText; anchors.left: parent.left; anchors.leftMargin: 12; anchors.top: parent.top; anchors.topMargin: 7 }
-                                    DragHandler {
-                                        id: displayDrag
-                                        target: displayCard
-                                        onActiveChanged: {
-                                            if (!active) {
-                                                let a = window.displayPositions.slice()
-                                                a[displayCard.index] = { x: Math.max(0, displayCard.x), y: Math.max(0, displayCard.y) }
-                                                window.displayPositions = a
-                                            }
-                                        }
-                                    }
-                                    Rectangle {
-                                        id: monitorCanvas
-                                        x: 9; y: 34; width: parent.width - 18; height: 120
-                                        radius: 5; color: palette.base; border.color: palette.mid
-                                        Repeater {
-                                            model: manager.panels.filter(p => p.display === displayCard.modelData)
-                                            delegate: Rectangle {
-                                                required property var modelData
-                                                readonly property bool vertical: modelData.edge === "left" || modelData.edge === "right"
-                                                readonly property int barThickness: Math.max(5, Math.min(20, Math.round(modelData.height / 4)))
-                                                readonly property int edgeSlot: manager.panels.filter(p => p.display === modelData.display && p.edge === modelData.edge).findIndex(p => p.id === modelData.id)
-                                                readonly property int edgeOffset: Math.max(0, edgeSlot) * (barThickness + 3)
-                                                width: vertical ? barThickness : monitorCanvas.width - 16
-                                                height: vertical ? monitorCanvas.height - 16 : barThickness
-                                                x: modelData.edge === "left" ? 8 + edgeOffset : modelData.edge === "right" ? monitorCanvas.width - width - 8 - edgeOffset : 8
-                                                y: modelData.edge === "top" ? 8 + edgeOffset : modelData.edge === "bottom" ? monitorCanvas.height - height - 8 - edgeOffset : 8
-                                                radius: 3
-                                                color: selectedPanel === modelData.id ? palette.highlight : palette.mid
-                                                ToolTip.visible: barHover.containsMouse
-                                                ToolTip.text: modelData.name + " (" + modelData.edge + ")"
-                                                MouseArea {
-                                                    id: barHover; anchors.fill: parent; hoverEnabled: true
-                                                    onClicked: { selectedPanel = modelData.id; allDisplays = false }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    Text {
-                                        anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
-                                        anchors.bottomMargin: 8; color: palette.buttonText
-                                        text: manager.panels.filter(p => p.display === displayCard.modelData).length + " panel definitions"
-                                    }
-                                }
-                            }
-                        }
-                        Item { Layout.fillHeight: true }
-                    }
+            Layout.margins: 14
+            spacing: studio.width < 1170 ? 5 : 9
+            Rectangle {
+                Layout.preferredWidth: 28
+                Layout.preferredHeight: 23
+                radius: 5
+                color: "transparent"
+                border.width: 2
+                border.color: studio.green
+                Rectangle {
+                    x: 5
+                    y: 15
+                    width: 18
+                    height: 3
+                    radius: 1
+                    color: studio.green
                 }
             }
+            Label {
+                text: "Panel Studio"
+                visible: studio.width >= 1240
+                font.bold: true
+                font.pixelSize: 21
+                Layout.rightMargin: 12
+            }
+            StudioCombo {
+                objectName: "panelPicker"
+                textElide: Text.ElideMiddle
+                Accessible.name: "Panel and display"
+                ToolTip.visible: (hovered || visualFocus) && !popup.visible && !!displayText
+                ToolTip.delay: 350
+                ToolTip.text: displayText
+                enabled: studio.panels.length > 0
+                Layout.minimumWidth: 110
+                delegate: ItemDelegate {
+                    required property string modelData
+                    required property int index
+                    width: ListView.view.width
+                    highlighted: ListView.isCurrentItem
+                    ToolTip.visible: (hovered || visualFocus) && contentItem.truncated
+                    ToolTip.text: modelData
+                    contentItem: Label {
+                        text: parent.modelData
+                        textFormat: Text.PlainText
+                        elide: Text.ElideMiddle
+                        color: parent.highlighted ? studio.palette.highlightedText : studio.palette.text
+                    }
+                    background: Rectangle {
+                        color: parent.highlighted ? studio.green : parent.hovered ? "#363d46" : studio.pane
+                    }
+                }
+                Layout.preferredWidth: Math.min(340, studio.width - (studio.width >= 1240 ? 1005 : 845))
+                model: studio.panels.map(p => p.name + "  ·  " + studio.displaySummary(p))
+                currentIndex: studio.panels.findIndex(p => p.id === studio.panel?.id)
+                onActivated: i => studio.choosePanel(studio.panels[i].id)
+            }
+            StudioButton {
+                text: "+"
+                hint: "New panel"
+                Accessible.name: hint
+                onClicked: studio.prompt("New panel")
+            }
+            StudioButton {
+                objectName: "clonePanel"
+                text: "Clone"
+                hint: "Clone selected panel"
+                enabled: !!studio.panel
+                onClicked: studio.prompt("Clone panel")
+            }
+            StudioButton {
+                objectName: "removePanel"
+                text: "−"
+                font.pixelSize: 19
+                enabled: !!studio.panel && !manager.pendingPanelIds.includes(studio.panel.id)
+                hint: "Remove selected panel"
+                Accessible.name: hint
+                onClicked: studio.requestRemoval()
+            }
+            Item {
+                Layout.fillWidth: true
+            }
+            StudioButton {
+                text: "↶"
+                font.pixelSize: 21
+                hint: "Undo"
+                Accessible.name: hint
+                enabled: manager.canUndo
+                onClicked: studio.history(false)
+            }
+            StudioButton {
+                text: "↷"
+                font.pixelSize: 21
+                hint: "Redo"
+                Accessible.name: hint
+                enabled: manager.canRedo
+                onClicked: studio.history(true)
+            }
+            StudioButton {
+                text: "Revert"
+                enabled: manager.dirty
+                onClicked: {
+                    manager.revert();
+                    studio.select();
+                }
+            }
+            StudioButton {
+                objectName: "clearHistory"
+                text: studio.width < 1170 ? "Clear History" : "Clear Undo History"
+                horizontalPadding: studio.width < 1170 ? 6 : 12
+                enabled: manager.canUndo || manager.canRedo
+                hint: "Clear undo and redo for all panels, keeping the current draft"
+                onClicked: {
+                    confirmation.targetId = "";
+                    confirmation.open();
+                }
+            }
+            StudioButton {
+                text: "Save Preset"
+                hint: "Save as a named layout preset"
+                onClicked: studio.prompt("Save Preset")
+            }
+            StudioButton {
+                objectName: "panelPower"
+                readonly property string targetId: studio.panel?.id || ""
+                readonly property string phase: manager.panelStates[targetId] || ""
+                readonly property bool running: phase === "Recovering" || phase === "Starting" || manager.runtimePanelIds.includes(targetId)
+                readonly property bool pending: manager.pendingPanelIds.includes(targetId)
+                visible: running || pending || manager.savedPanelIds.includes(targetId)
+                enabled: !!targetId && !pending && phase !== "Stopping"
+                text: phase === "Stopping" ? "Stopping…" : pending ? "Updating…" :
+                      phase === "Recovering" ? "Cancel restart" : phase === "Failed" ? "Retry start" :
+                      running ? "Stop Panel" : "Start Saved Panel"
+                hint: running ? "Stop only this panel until you apply again" : "Start just this panel with its saved settings. Your edits stay in Studio."
+                Layout.minimumWidth: 106
+                onClicked: running ? manager.stopPanel(targetId) : manager.launchPanel(targetId)
+            }
+            StudioButton {
+                objectName: "applyLayout"
+                text: studio.startCount ? "Apply and Start" : "Apply Changes"
+                primary: true
+                hint: studio.startCount ? "Save all changes and start " + studio.startCount
+                    + (studio.startCount === 1 ? " stopped panel" : " stopped panels")
+                    : "Save changes and update all running panels"
+                enabled: !manager.pendingPanelIds.length
+                onClicked: manager.applyLayout()
+            }
         }
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 1
+            color: studio.line
+        }
+        RowLayout {
+            Layout.margins: 9
+            spacing: 6
+            StudioButton {
+                text: "Panel"
+                primary: !studio.isolated && !studio.desktop
+                subtle: true
+                onClicked: {
+                    studio.isolated = false;
+                    studio.select();
+                }
+            }
+            StudioButton {
+                text: studio.element?.type === "menu" ? "Button" : "Component"
+                primary: studio.isolated && !studio.menuScope
+                subtle: true
+                enabled: !!studio.element
+                onClicked: {
+                    studio.isolated = true;
+                    studio.menuEditing = false;
+                    studio.path = "";
+                }
+            }
+            StudioButton {
+                visible: studio.element?.type === "menu"
+                text: "Menu"
+                primary: studio.menuScope
+                subtle: true
+                onClicked: studio.openMenuEditor()
+            }
+            Rectangle {
+                Layout.preferredWidth: 1
+                Layout.preferredHeight: 23
+                color: studio.line
+                Layout.leftMargin: 6
+                Layout.rightMargin: 6
+            }
+            StudioButton {
+                text: "Desktop"
+                subtle: true
+                primary: studio.desktop && inspector.current !== "Sync"
+                onClicked: {
+                    studio.select();
+                    studio.desktop = true;
+                    inspector.tab = "Displays";
+                }
+            }
+            Repeater {
+                model: studio.menuScope ? ["Start menu", "Menu presentation"] : studio.desktop ? [] : [studio.panel?.name, studio.region ? studio.regionLabel(studio.region) : "", studio.element ? studio.label(studio.element) : "", studio.path ? studio.titleCase(studio.node.type) : ""].filter(Boolean)
+                StudioButton {
+                    required property string modelData
+                    required property int index
+                    subtle: true
+                    text: "›   " + modelData
+                    horizontalPadding: 4
+                    Layout.maximumWidth: studio.menuScope ? 190 : 145
+                    onClicked: if (studio.menuScope) {
+                        if (index === 0)
+                            studio.select(studio.region.id, studio.element.id);
+                        else
+                            studio.path = "";
+                    } else
+                        studio.select(index > 0 ? studio.region.id : "", index > 1 ? studio.element.id : "", index > 2 ? studio.path : "")
+                }
+            }
+            Item {
+                Layout.fillWidth: true
+            }
+            StudioButton {
+                visible: studio.linkedPanels.length > 1
+                text: "Linked · " + studio.linkedPanels.length + " panels"
+                hint: studio.linkedPanels.map(p => p.name).join("\n")
+                subtle: true
+                onClicked: studio.openSync()
+            }
+
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 1
+            color: studio.line
+        }
+        ColumnLayout {
+            visible: !studio.panel && !studio.desktop
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Item { Layout.fillHeight: true }
+            Label {
+                Layout.alignment: Qt.AlignHCenter
+                text: "No panels in this layout"
+                font.pixelSize: 20
+            }
+            StudioButton {
+                Layout.alignment: Qt.AlignHCenter
+                primary: true
+                text: "Create panel"
+                onClicked: studio.prompt("New panel")
+            }
+            Item { Layout.fillHeight: true }
+        }
+        SplitView {
+            visible: !!studio.panel || studio.desktop
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            handle: Rectangle {
+                implicitWidth: 3
+                color: SplitHandle.hovered ? studio.green : studio.line
+            }
+            StudioLibrary {
+                id: library
+                s: studio
+                SplitView.preferredWidth: Math.min(284, studio.width * .2)
+                SplitView.minimumWidth: 185
+            }
+            StudioCanvas {
+                id: canvas
+                s: studio
+                SplitView.fillWidth: true
+                SplitView.minimumWidth: 350
+            }
+            StudioInspector {
+                id: inspector
+                backend: manager
+                store: widgetStore
+                provider: previewProvider
+                catalog: applicationCatalog
+                apps: installedApps
+                desktopAppearance: appearance
+                workspace: studio
+                SplitView.preferredWidth: Math.max(312, studio.width * .246)
+                SplitView.minimumWidth: 285
+            }
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 1
+            color: studio.line
+        }
+        RowLayout {
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
+            Layout.preferredHeight: 29
+            Label {
+                text: manager.dirty ? "●  Unapplied" : "Preview"
+                color: studio.green
+                font.pixelSize: 12
+            }
+            Label {
+                text: studio.notice || manager.status
+                elide: Text.ElideRight
+                Layout.fillWidth: true
+                color: studio.muted
+                font.pixelSize: 12
+            }
+            Label {
+                text: "Another KDE Plasma Taskbar"
+                color: studio.muted
+                font.pixelSize: 12
+            }
         }
     }
 }

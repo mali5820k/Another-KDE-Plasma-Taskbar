@@ -1,0 +1,85 @@
+{
+  "format": "akpt-layout",
+  "version": 2,
+  "panels": [
+    {
+      "id": "minimal",
+      "name": "Quiet",
+      "display": "Primary Display",
+      "edge": "bottom",
+      "height": 40,
+      "launchers": [
+        "org.kde.dolphin.desktop",
+        "org.mozilla.firefox.desktop",
+        "org.kde.kate.desktop"
+      ],
+      "regions": [
+        {
+          "id": "left",
+          "name": "Left",
+          "start": 0,
+          "end": 2000,
+          "alignment": "start"
+        },
+        {
+          "id": "center",
+          "name": "Center",
+          "start": 2000,
+          "end": 6900,
+          "alignment": "center"
+        },
+        {
+          "id": "right",
+          "name": "Right",
+          "start": 6900,
+          "end": 10000,
+          "alignment": "end"
+        }
+      ],
+      "elements": [
+        {
+          "id": "menu",
+          "type": "menu",
+          "label": "Application menu",
+          "plugin": "",
+          "region": "left"
+        },
+        {
+          "id": "tasks",
+          "type": "launchers",
+          "label": "Icons-only tasks",
+          "plugin": "",
+          "region": "center",
+          "options": {
+            "openHover": "brighten",
+            "closedHover": "brighten"
+          }
+        },
+        {
+          "id": "clock",
+          "type": "clock",
+          "label": "Clock",
+          "plugin": "",
+          "region": "right"
+        }
+      ],
+      "lengthMode": "fill",
+      "lengthValue": 10000,
+      "alignment": "center",
+      "floatingMargin": 0,
+      "visibility": "always",
+      "mirrorDisplays": false,
+      "allDisplayTasks": true,
+      "syncTaskOrder": true,
+      "style": {
+        "background": "#ab101518",
+        "accent": "#9bc8af",
+        "glass": false,
+        "slidePopups": true,
+        "borderWidth": 0,
+        "radius": -1
+      }
+    }
+  ],
+  "groups": []
+}

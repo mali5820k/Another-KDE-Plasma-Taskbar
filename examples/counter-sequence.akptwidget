@@ -1,0 +1,73 @@
+{
+  "akptWidget": 1,
+  "widget": {
+    "id": "example.counter-sequence",
+    "version": 1,
+    "metadata": {
+      "name": "Counter actions",
+      "version": "1.0",
+      "description": "Two sequences for the independent Provider1 counter example.",
+      "license": "MIT"
+    },
+    "root": {
+      "type": "popup",
+      "text": "Counter actions",
+      "children": [
+        {
+          "type": "button",
+          "text": "Reset, wait and increment",
+          "padding": 6,
+          "hoverFill": "#445460",
+          "action": "sequence",
+          "sequence": {
+            "version": 1,
+            "steps": [
+              {
+                "kind": "provider",
+                "provider": "ext.example",
+                "target": "reset",
+                "argument": ""
+              },
+              {
+                "kind": "wait",
+                "provider": "ext.example",
+                "field": "text",
+                "argument": "Count: 0",
+                "ms": 3000
+              },
+              {
+                "kind": "delay",
+                "ms": 500
+              },
+              {
+                "kind": "provider",
+                "provider": "ext.example",
+                "target": "increment",
+                "argument": ""
+              }
+            ]
+          }
+        },
+        {
+          "type": "button",
+          "text": "Set counter to 42",
+          "padding": 6,
+          "hoverFill": "#445460",
+          "action": "sequence",
+          "sequence": {
+            "version": 1,
+            "steps": [
+              {
+                "kind": "provider",
+                "provider": "ext.example",
+                "target": "set",
+                "argument": "42"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "assets": {}
+}

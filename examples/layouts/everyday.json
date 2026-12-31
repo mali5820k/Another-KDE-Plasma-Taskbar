@@ -1,0 +1,95 @@
+{
+  "format": "akpt-layout",
+  "version": 2,
+  "panels": [
+    {
+      "id": "everyday",
+      "name": "Everyday",
+      "display": "Primary Display",
+      "edge": "bottom",
+      "height": 50,
+      "launchers": [
+        "org.kde.dolphin.desktop",
+        "org.mozilla.firefox.desktop",
+        "org.kde.kate.desktop",
+        "org.kde.konsole.desktop",
+        "org.kde.gwenview.desktop",
+        "org.kde.kcalc.desktop",
+        "org.kde.elisa.desktop"
+      ],
+      "regions": [
+        {
+          "id": "left",
+          "name": "Left",
+          "start": 0,
+          "end": 2000,
+          "alignment": "start"
+        },
+        {
+          "id": "center",
+          "name": "Center",
+          "start": 2000,
+          "end": 6900,
+          "alignment": "center"
+        },
+        {
+          "id": "right",
+          "name": "Right",
+          "start": 6900,
+          "end": 10000,
+          "alignment": "end"
+        }
+      ],
+      "elements": [
+        {
+          "id": "menu",
+          "type": "menu",
+          "label": "Application menu",
+          "plugin": "",
+          "region": "left"
+        },
+        {
+          "id": "tasks",
+          "type": "launchers",
+          "label": "Icons-only tasks",
+          "plugin": "",
+          "region": "center"
+        },
+        {
+          "id": "tray",
+          "type": "tray",
+          "label": "System tray",
+          "plugin": "",
+          "region": "right",
+          "options": {
+            "limit": 0
+          }
+        },
+        {
+          "id": "clock",
+          "type": "clock",
+          "label": "Clock",
+          "plugin": "",
+          "region": "right"
+        }
+      ],
+      "lengthMode": "fill",
+      "lengthValue": 10000,
+      "alignment": "center",
+      "floatingMargin": 0,
+      "visibility": "always",
+      "mirrorDisplays": false,
+      "allDisplayTasks": true,
+      "syncTaskOrder": true,
+      "style": {
+        "background": "#ed1a1d24",
+        "accent": "#67d5f4",
+        "glass": true,
+        "slidePopups": true,
+        "borderWidth": 0,
+        "radius": -1
+      }
+    }
+  ],
+  "groups": []
+}

@@ -1,0 +1,64 @@
+{
+  "format": "akpt-layout",
+  "version": 2,
+  "panels": [
+    {
+      "id": "dock",
+      "name": "Lagoon",
+      "display": "Primary Display",
+      "edge": "bottom",
+      "height": 68,
+      "launchers": [
+        "org.kde.dolphin.desktop",
+        "org.mozilla.firefox.desktop",
+        "org.kde.kate.desktop",
+        "org.kde.konsole.desktop",
+        "org.kde.gwenview.desktop",
+        "org.kde.kcalc.desktop",
+        "org.kde.elisa.desktop"
+      ],
+      "regions": [
+        {
+          "id": "center",
+          "name": "Center",
+          "start": 0,
+          "end": 10000,
+          "alignment": "center"
+        }
+      ],
+      "elements": [
+        {
+          "id": "tasks",
+          "type": "launchers",
+          "label": "Icons-only tasks",
+          "plugin": "",
+          "region": "center",
+          "options": {
+            "magnification": 165,
+            "displace": true,
+            "influence": 2,
+            "iconSize": 32,
+            "iconSpacing": 20
+          }
+        }
+      ],
+      "lengthMode": "fixed",
+      "lengthValue": 540,
+      "alignment": "center",
+      "floatingMargin": 12,
+      "visibility": "always",
+      "mirrorDisplays": false,
+      "allDisplayTasks": true,
+      "syncTaskOrder": true,
+      "style": {
+        "background": "#ea15343d",
+        "accent": "#7ed9bf",
+        "glass": true,
+        "slidePopups": true,
+        "borderWidth": 0,
+        "radius": 23
+      }
+    }
+  ],
+  "groups": []
+}
