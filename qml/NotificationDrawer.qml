@@ -34,6 +34,48 @@ ColumnLayout {
         }
     }
     RowLayout {
+        visible: drawer.backend.state.notificationControls === true
+        Layout.fillWidth: true
+        StudioCheck {
+            text: "Do Not Disturb"
+            palette.highlightedText: drawer.colors.selectedText
+            checked: drawer.backend.state.notificationQuiet === true
+            onClicked: drawer.backend.notificationPreferences(checked, drawer.backend.state.notificationSounds)
+        }
+        Item { Layout.fillWidth: true }
+        StudioCheck {
+            text: "Sounds"
+            palette.highlightedText: drawer.colors.selectedText
+            enabled: !drawer.backend.state.notificationQuiet
+            checked: drawer.backend.state.notificationSounds === true
+            onClicked: drawer.backend.notificationPreferences(drawer.backend.state.notificationQuiet, checked)
+        }
+    }
+    RowLayout {
+        visible: drawer.backend.state.notificationControls === true
+        Layout.fillWidth: true
+        StudioCombo {
+            objectName: "notificationAudioChannel"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Accessible.name: "Notification audio channel"
+            model: ["Standard audio", "System notifications"]
+            currentIndex: drawer.backend.state.notificationSystemChannel === true ? 1 : 0
+            palette.button: drawer.colors.tertiary
+            palette.text: drawer.colors.buttonText
+            onActivated: index => drawer.backend.setNotificationSystemChannel(index === 1)
+        }
+        StudioButton {
+            objectName: "testNotificationSound"
+            text: "Test sound"
+            enabled: drawer.backend.state.notificationSounds === true && !drawer.backend.state.notificationQuiet
+            palette.button: drawer.colors.tertiary
+            palette.text: drawer.colors.buttonText
+            hint: "Play the default chime on the selected channel"
+            onClicked: drawer.backend.testNotificationSound()
+        }
+    }
+    RowLayout {
         visible: history.count > 0
         Layout.fillWidth: true
         Label {
@@ -65,7 +107,12 @@ ColumnLayout {
         Label {
             anchors.centerIn: parent
             visible: history.count === 0
-            text: drawer.backend.state.notificationsAvailable ? "No notifications" : "Notification feed unavailable"
+            width: Math.max(1, history.width - 24)
+            wrapMode: Text.Wrap
+            horizontalAlignment: Text.AlignHCenter
+            text: drawer.backend.state.notificationServerPresent === false
+                ? "No notification service is running. In Studio, select System tray → Layout and enable “Handle alerts if Plasma is unavailable”, or add Plasma’s Notifications widget."
+                : drawer.backend.state.notificationsAvailable ? "No notifications" : "Notification feed unavailable"
             color: "#b7c2d0"
         }
         delegate: Rectangle {
@@ -176,6 +223,11 @@ ColumnLayout {
                     text: card.editError
                     color: drawer.colors.cardText
                     wrapMode: Text.Wrap
+                }
+                NotificationActions {
+                    notice: card.modelData
+                    backend: drawer.backend
+                    colors: drawer.colors
                 }
                 StudioButton {
                     objectName: "toggleNotice"

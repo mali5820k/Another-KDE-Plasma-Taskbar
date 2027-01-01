@@ -4,7 +4,7 @@
 
 ## Local installation and removal
 
-The scripts install for the current user only. Do not use sudo. The Fedora
+The scripts install for the current user only. Do not use sudo. The x86-64
 archive installs the binaries from its `usr/` folder. The source installer
 checks `build/user-install/`, `build/`, `build/release/` and `build/dev/` in
 that order. It prints the build it selects and uses CMake to stage the files.

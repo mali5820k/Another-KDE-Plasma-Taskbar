@@ -1,10 +1,10 @@
-# Another KDE Plasma Taskbar 1.0.0
+# Another KDE Plasma Taskbar 1.0.1
 
 AKPT is a customizable taskbar for KDE Plasma on Wayland. Start with one bar across all your screens, or give each display its own layout and keep just the parts you want in sync.
 
 ![Everyday panel with centered applications, system controls and clock](docs/images/everyday.png)
 
-[Install](#install-for-your-account) · [Try the Fedora build](docs/RELEASE-NOTES.md#try-it-out) · [Visual guide](docs/GUIDE.md) · [Download layouts and themes](examples/README.md) · [Recovery and removal](docs/INSTALL.md)
+[Install](#install-for-your-account) · [Try the binary release](docs/RELEASE-NOTES.md#try-it-out) · [Visual guide](docs/GUIDE.md) · [Download layouts and themes](examples/README.md) · [Recovery and removal](docs/INSTALL.md)
 
 Your first panel floats until a window is maximized or tiled. **Nothing is pinned for you.** The screenshots use sample apps to show how each layout fills up.
 
@@ -25,12 +25,40 @@ The tray starts with clipboard history (via Klipper), brightness, audio, network
 [Set up displays](docs/GUIDE.md#show-panels-on-multiple-displays) · [Sync components](docs/GUIDE.md#sync-panels) · [Design a menu](docs/GUIDE.md#edit-the-application-menu) · [Organize the tray](docs/GUIDE.md#system-tray) · [Place incoming alerts](docs/GUIDE.md#notifications-and-screenshots) · [Create a widget](docs/WIDGETS.md)
 
 <details>
-<summary>Show incoming notifications near the bell</summary>
+<summary>Notifications, sounds and Do Not Disturb</summary>
 
-In Panel Studio, select **System tray → Layout → Incoming alerts · Plasma**.
+**Using AKPT as your only panel?** You can remove the last Plasma panel
+without adding a Notifications widget to your desktop. AKPT handles alerts
+automatically when the desktop notification service is unavailable.
+Plasma takes over again when its service returns.
+
+On KDE, the same fallback also handles Flatpak alerts sent through the
+`plasmanotify` portal backend when that endpoint is free. No per-app
+D-Bus overrides or changes to your portal configuration are needed.
+
+While AKPT handles alerts, click the bell to turn on **Do Not Disturb**
+or switch **Sounds** off. Do Not Disturb silences alerts and hides banners
+while keeping ordinary messages in history.
+
+A thin bar shows how much time is left on each timed banner. You can use
+the app’s action buttons in the banner or the bell while the alert is active.
+When the banner expires, ordinary messages stay in the bell until you dismiss
+them or stop the panel.
+
+The bell defaults to **Standard audio**, which plays alerts like regular
+application audio. Choose **System notifications** to follow the desktop’s
+notification volume instead. Click **Test sound** to hear the default chime
+without adding anything to your history. All AKPT panels share this choice.
+
+**Choose a display.** Leave **System tray → Layout → Handle alerts if Plasma
+is unavailable** enabled on your preferred panel. With several eligible
+panels, only one shows banners. To opt out, uncheck it on every panel and
+click **Apply**.
+
+**Position banners.** In Panel Studio, select **System tray → Layout → Incoming alerts · Plasma**.
 Choose **Match tray position** to preview the closest of six positions.
 **Apply to Plasma** changes banner placement across your desktop.
-Plasma handles the animation.
+Plasma controls animation while it handles alerts.
 
 ![Incoming alerts with Bottom right selected for a tray at the bottom right](docs/images/banners.png)
 
@@ -40,8 +68,8 @@ Plasma handles the animation.
 
 You'll need Python 3.9 or newer. Run the installer as your regular user.
 
-- **Fedora 44 x86-64** — [Verify and extract](docs/RELEASE-NOTES.md#try-it-out)
-  `akpt-1.0.0.tar.gz` and open a terminal
+- **Nobara 44 x86-64** — [Verify and extract](docs/RELEASE-NOTES.md#try-it-out)
+  `akpt-1.0.1.tar.gz` and open a terminal
   in the folder containing `usr/` and `install.sh`. This skips compilation.
 - **Source checkout** — The installer looks for a current local build first.
   If it needs to compile, it prints the [build requirements](#build-and-run)

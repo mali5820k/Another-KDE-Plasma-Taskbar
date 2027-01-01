@@ -1,16 +1,34 @@
 // SPDX-License-Identifier: MIT
 #include "runtime/DesktopStatus.hpp"
+#include "runtime/PlasmaWorkArea.hpp"
 #include <QCoreApplication>
 #include <QJsonDocument>
 #include <QImage>
 #include <QUrl>
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusPendingReply>
 #include <QDBusMessage>
 #include <QDBusMetaType>
 #include <QDBusVariant>
 
 using Properties = QMap<QString, QVariantMap>;
 using ObjectTree = QMap<QDBusObjectPath, Properties>;
+class WorkAreaFixture final : public QObject {
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.kde.PlasmaShell.StrutManager")
+  public:
+    QHash<QString, QRect> rectangles;
+    QHash<QString, QList<QRect>> regions;
+  public slots:
+    void setAvailableScreenRect(const QString& service, const QString& screen, const QRect& area) {
+        if (service == "org.akpt.TestPanel") rectangles[screen] = area;
+    }
+    void setAvailableScreenRegion(const QString& service, const QString& screen, const QList<QRect>& area) {
+        if (service == "org.akpt.TestPanel") regions[screen] = area;
+    }
+};
+
 class ClipboardFixture final : public QObject {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.kde.klipper.klipper")
@@ -111,6 +129,30 @@ class AdapterFixture : public QObject {
     bool powered() const { return radio.powered; }
     void setPowered(bool power) { radio.powered = power; }
 };
+class PeerBell final : public QObject {
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.kde.NotificationWatcher")
+  public:
+    QHash<uint, QString> messages;
+    QString invoked;
+    bool quiet = false;
+    bool systemChannel = false;
+  public slots:
+    void PortalAction(QString app, QString id, QString action, QVariantList parameters) {
+        invoked = app + "/" + id + "/" + action + "/" + parameters.value(0).toString();
+    }
+    void ActionInvoked(uint id, const QString& key) { invoked = QString::number(id) + "/" + key; }
+    void AKPTPreferences(bool mode, bool, bool channel) {
+        quiet = mode;
+        systemChannel = channel;
+    }
+    void Notify(uint id, const QString&, uint, const QString&, const QString&, const QString& body,
+                const QStringList&, const QVariantMap&, int) {
+        messages[id] = body;
+    }
+    void NotificationClosed(uint id, uint) { messages.remove(id); }
+};
+
 class WatcherFixture : public QObject {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.kde.NotificationManager")
@@ -182,18 +224,44 @@ int main(int argc, char** argv) {
         }
         return ready();
     };
+    {
+        PlasmaWorkArea area("org.akpt.TestPanel");
+        WorkAreaFixture shell;
+        const QRect bottom(0, 0, 1280, 748), left(1332, 0, 1228, 800);
+        area.update("A", bottom); // Panel can start before Plasma.
+        if (!fixtureBus.registerObject("/StrutManager", &shell, QDBusConnection::ExportAllSlots) ||
+            !fixtureBus.registerService("org.kde.plasmashell") ||
+            !wait([&] { return shell.rectangles.value("A") == bottom && shell.regions.value("A") == QList<QRect>{bottom}; }))
+            return 70;
+        area.update("B", left);
+        if (!wait([&] { return shell.rectangles.value("A").isNull() && shell.regions.value("A").isEmpty() &&
+                               shell.rectangles.value("B") == left && shell.regions.value("B") == QList<QRect>{left}; }))
+            return 71;
+        area.update({}, {});
+        if (!wait([&] { return shell.rectangles.value("B").isNull() && shell.regions.value("B").isEmpty(); }))
+            return 72;
+        fixtureBus.unregisterService("org.kde.plasmashell");
+    }
     QTemporaryDir dir;
     if (!dir.isValid())
         return 1;
     qputenv("PATH", dir.path().toUtf8());
     qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
+    qputenv("XDG_DATA_HOME", dir.path().toUtf8());
+    const auto tone = dir.filePath("sounds/ocean/stereo/message-new-instant.oga");
+    if (!QDir().mkpath(QFileInfo(tone).absolutePath()) || !QFile(tone).open(QIODevice::WriteOnly))
+        return 101;
     qputenv("STATUS_PID", dir.filePath("pid").toUtf8());
     auto fixture = [&](const QString& name, const QByteArray& code) {
         QFile file(dir.filePath(name));
         return file.open(QIODevice::WriteOnly) && file.write("#!/bin/sh\n" + code) > 0 &&
                file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
     };
-    if (!fixture("wpctl", "echo 'Volume: 0.42 [MUTED]'") ||
+    qputenv("STATUS_SOUND", dir.filePath("sound").toUtf8());
+    if (!fixture("canberra-gtk-play", R"(echo "$*" >> "$STATUS_SOUND"
+case "$1" in --file=*) exit 1 ;; esac)") ||
+        !fixture("pw-play", R"(echo "$*" >> "$STATUS_SOUND")") ||
+        !fixture("wpctl", "echo 'Volume: 0.42 [MUTED]'") ||
         !fixture("nmcli",
                  R"(echo ':89:/org/freedesktop/NetworkManager/AccessPoint/11:wlan0:WPA2:Test:Network'
 echo '*:73:/org/freedesktop/NetworkManager/AccessPoint/12:wlan0:WPA2:Test:Network'
@@ -308,6 +376,200 @@ echo '[{"index":42,"name":"speakers","description":"Fixture","volume":{"front":{
                        status.state()["notificationsAvailable"].toBool();
             }))
             return 9;
+        if (!fixtureBus.unregisterService("org.freedesktop.Notifications") ||
+            !wait([&] { return !status.state()["notificationServerPresent"].toBool() &&
+                               !status.state()["notificationsAvailable"].toBool(); }) ||
+            !fixtureBus.registerService("org.freedesktop.Notifications") ||
+            !wait([&] { return status.state()["notificationServerPresent"].toBool() &&
+                               status.state()["notificationsAvailable"].toBool(); }))
+            return 73;
+        // Opt-in must leave an existing service alone, then take over on
+        // disappearance and yield to Plasma even with a persistent alert.
+        constexpr auto notifications = "org.freedesktop.Notifications";
+        auto serving = [&] { return status.state()["notificationFallbackActive"].toBool(); };
+        status.setNotificationFallback(true);
+        if (serving() || !fixtureBus.unregisterService(notifications) || !wait(serving))
+            return 80;
+        PeerBell peer;
+        if (!fixtureBus.registerObject("/NotificationWatcher", &peer, QDBusConnection::ExportAllSlots))
+            return 89;
+        auto registration = QDBusMessage::createMethodCall(notifications, "/org/freedesktop/Notifications",
+                                                           "org.kde.NotificationManager", "RegisterWatcher");
+        fixtureBus.send(registration);
+        auto request = [&](uint replaces, const QString& body, int timeout, bool transient = false, QStringList actions = {}, QVariantMap hints = {}) {
+            auto msg = QDBusMessage::createMethodCall(notifications, "/org/freedesktop/Notifications",
+                                                       notifications, "Notify");
+            hints.insert("desktop-entry", "org.example.Test");
+            hints.insert("transient", transient);
+            msg << "Test" << replaces << "" << "Alert" << body << actions << hints << timeout;
+            QDBusPendingReply<uint> reply = fixtureBus.asyncCall(msg);
+            if (!wait([&] { return reply.isFinished(); }) || reply.isError())
+                return 0u;
+            return reply.value();
+        };
+        if (!fixtureBus.connect(notifications, "/org/freedesktop/Notifications", notifications,
+                                "ActionInvoked", &peer, SLOT(ActionInvoked(uint,QString))))
+            return 90;
+        const auto actionable = request(0, "Action test", 0, false, {"open", "Open", "orphan"},
+                                        {{"sound-name", "message"}});
+        QFile sound(dir.filePath("sound"));
+        if (!actionable || !wait([&] { return sound.size() > 0; }) ||
+            !sound.open(QIODevice::ReadOnly) || sound.readAll() != "--id=message --property=media.role=music\n" ||
+            status.banners().first().toMap()["actions"].toList().size() != 1)
+            return 91;
+        status.invokeNotice(actionable, "invalid");
+        if (status.notices().isEmpty())
+            return 92;
+        status.invokeNotice(actionable, "open");
+        if (!wait([&] { return peer.invoked == QString::number(actionable) + "/open" && status.notices().isEmpty(); }))
+            return 93;
+        status.notificationPreferences(true, true);
+        status.testNotificationSound();
+        if (!wait([&] { return peer.quiet; }) || !request(0, "Quiet", 0) ||
+            !status.banners().isEmpty() || status.notices().size() != 1)
+            return 94;
+        status.notificationPreferences(false, false);
+        status.testNotificationSound();
+        if (!status.banners().isEmpty() || !request(0, "Muted", 0) || status.banners().size() != 1)
+            return 95;
+        status.notificationPreferences(false, true);
+        if (!request(0, "Silent", 60, true, {}, {{"suppress-sound", true}}) ||
+            !wait([&] { return status.notices().size() == 2; }) || !sound.readAll().isEmpty())
+            return 96;
+        const auto direct = tone.toUtf8() + "\n";
+        if (!request(0, "Default sound", 60, true) ||
+            !wait([&] { return sound.bytesAvailable() >= direct.size() && status.notices().size() == 2; }) ||
+            sound.readAll() != direct)
+            return 102;
+        if (status.state()["notificationSystemChannel"].toBool())
+            return 111;
+        status.setNotificationSystemChannel(true);
+        if (!wait([&] { return peer.systemChannel; }))
+            return 112;
+        const auto systemTone = "--media-role Notification " + direct;
+        auto testSound = QDBusMessage::createMethodCall(notifications, "/org/freedesktop/Notifications",
+                                                        "org.akpt.NotificationControls", "TestSound");
+        fixtureBus.send(testSound);
+        if (!wait([&] { return sound.bytesAvailable() >= systemTone.size(); }) || sound.readAll() != systemTone ||
+            status.notices().size() != 2)
+            return 113;
+        // Wait until the short-lived test player has exited before the retry check.
+        if (!request(0, "Silent", 60, true, {}, {{"suppress-sound", true}}) ||
+            !wait([&] { return status.notices().size() == 2; }))
+            return 114;
+        // libcanberra can be installed without a reachable PulseAudio server.
+        // The native player should receive the same file exactly once.
+        QFile clip(dir.filePath("alert tone.wav"));
+        if (!clip.open(QIODevice::WriteOnly))
+            return 99;
+        clip.close();
+        const auto path = clip.fileName().toUtf8();
+        const auto expected = "--file=" + path + " --property=media.role=event\n--media-role Notification " + path + "\n";
+        if (!request(0, "Retry", 0, false, {}, {{"sound-file", clip.fileName()}}) ||
+            !wait([&] { return sound.bytesAvailable() >= expected.size(); }) || sound.readAll() != expected)
+            return 100;
+        status.clearNotices();
+        status.notificationPreferences(false, false);
+        // The frontend authenticates the sandbox. A client that only knows
+        // the backend name must not be able to impersonate another app.
+        constexpr auto frontend = "org.freedesktop.portal.Desktop";
+        constexpr auto backend = "org.freedesktop.impl.portal.desktop.plasmanotify";
+        constexpr auto portalPath = "/org/freedesktop/portal/desktop";
+        constexpr auto portalInterface = "org.freedesktop.impl.portal.Notification";
+        auto backendOwner = [&] { return fixtureBus.interface()->serviceOwner(backend).value(); };
+        const auto primary = QDBusConnection::sessionBus().baseService();
+        auto deliver = [&](QString app, QVariantMap fields, bool deny = false) {
+            auto msg = QDBusMessage::createMethodCall(backend, portalPath, portalInterface,
+                                                       fields.isEmpty() ? "RemoveNotification" : "AddNotification");
+            msg << app << "message";
+            if (!fields.isEmpty())
+                msg << fields;
+            QDBusPendingReply<> result = fixtureBus.asyncCall(msg, 1000);
+            return wait([&] { return result.isFinished(); }) &&
+                   (deny ? result.error().type() == QDBusError::AccessDenied : result.isValid());
+        };
+        const QString chat = "org.example.Chat";
+        const QString mail = "org.example.Mail";
+        qDBusRegisterMetaType<QList<QVariantMap>>();
+        const QList<QVariantMap> buttons{{{"label", "Reply"}, {"action", "reply"}, {"target", "thread"}}};
+        QVariantMap fields{{"title", "New message"}, {"body", "Hello"}, {"buttons", QVariant::fromValue(buttons)}};
+        if (backendOwner() != primary || !deliver(chat, fields, true) || !status.notices().isEmpty() ||
+            !fixtureBus.registerService(frontend) ||
+            !fixtureBus.connect(backend, portalPath, portalInterface, "ActionInvoked", &peer,
+                                SLOT(PortalAction(QString,QString,QString,QVariantList))) ||
+            !deliver(chat, fields) || status.banners().size() != 1 || status.notices().size() != 1)
+            return 103;
+        const auto row = status.notices().first().toMap();
+        const auto number = row["id"].toUInt();
+        fields["body"] = "Updated";
+        if (row["desktopId"] != chat || row["actions"].toList().size() != 1 ||
+            !deliver(chat, fields) || status.notices().size() != 1 ||
+            status.notices().first().toMap()["id"].toUInt() != number ||
+            status.notices().first().toMap()["body"] != "Updated" ||
+            !deliver(mail, fields) || status.notices().size() != 2 ||
+            !deliver(mail, {}) || status.notices().size() != 1)
+            return 104;
+        status.invokeNotice(number, row["actions"].toList().first().toMap()["key"].toString());
+        if (!wait([&] { return peer.invoked == chat + "/message/reply/thread" && status.notices().isEmpty(); }))
+            return 105;
+        status.notificationPreferences(true, false);
+        if (!deliver(chat, fields) || !status.banners().isEmpty() || status.notices().size() != 1 ||
+            !deliver(chat, {}) || !status.notices().isEmpty())
+            return 106;
+        status.notificationPreferences(false, false);
+        // The portal can return before the standard notification daemon.
+        using Bus = QDBusConnectionInterface;
+        if (!deliver(chat, fields) ||
+            fixtureBus.interface()->registerService(backend, Bus::ReplaceExistingService).value() != Bus::ServiceRegistered ||
+            !wait([&] { return status.banners().isEmpty(); }) || !serving() ||
+            backendOwner() != fixtureBus.baseService() || !fixtureBus.unregisterService(backend) ||
+            !wait([&] { return backendOwner() == primary; }))
+            return 107;
+        status.clearNotices();
+        const auto first = request(0, "First", 5000);
+        const auto timed = status.banners().value(0).toMap();
+        if (timed.value("durationMs").toInt() != 5000 || timed.value("remainingMs").toInt() <= 0 ||
+            !wait([&] { return status.banners().value(0).toMap().value("remainingMs").toInt() <
+                               timed.value("remainingMs").toInt(); }))
+            return 97;
+        if (request(first, "Extended", 10000) != first ||
+            status.banners().value(0).toMap().value("remainingMs").toInt() <= 5000)
+            return 98;
+        if (!first || request(first, "Updated", 0) != first || status.banners().size() != 1 ||
+            status.banners().first().toMap().contains("durationMs") ||
+            status.notices().size() != 1 || status.notices().first().toMap()["body"] != "Updated" ||
+            !wait([&] { return peer.messages.value(first) == "Updated"; }))
+            return 81;
+        if (!request(0, "Temporary", 60, true) ||
+            !wait([&] { return status.notices().size() == 1 && status.banners().size() == 1; }))
+            return 82;
+        if (!request(0, "Retained", 60) ||
+            !wait([&] { return status.banners().size() == 1 && status.notices().size() == 2; }))
+            return 83;
+        auto close = QDBusMessage::createMethodCall(notifications, "/org/freedesktop/Notifications",
+                                                    notifications, "CloseNotification");
+        close << first;
+        fixtureBus.send(close);
+        if (!wait([&] { return status.banners().isEmpty() && status.notices().size() == 1 && peer.messages.isEmpty(); }) ||
+            !request(0, "During handoff", 0))
+            return 84;
+        const auto takeover = fixtureBus.interface()->registerService(notifications, Bus::ReplaceExistingService);
+        if (!takeover.isValid() || takeover.value() != Bus::ServiceRegistered ||
+            !wait([&] { return !serving() && backendOwner().isEmpty() && status.banners().isEmpty() &&
+                               status.state()["notificationsAvailable"].toBool(); }))
+            return 85;
+        send("Notify", {first, "Plasma", 0u, "", "After handoff", "", QStringList{}, QVariantMap{}, -1});
+        if (!wait([&] { return status.notices().size() == 3; }))
+            return 86;
+        status.clearNotices();
+        if (!fixtureBus.unregisterService(notifications) || !wait(serving) || status.state()["notificationSounds"].toBool())
+            return 87;
+        if (backendOwner() != primary || !status.state()["notificationSystemChannel"].toBool())
+            return 108;
+        status.setNotificationFallback(false);
+        if (serving() || !backendOwner().isEmpty() || !fixtureBus.registerService(notifications) ||
+            !wait([&] { return status.state()["notificationsAvailable"].toBool(); }))
+            return 88;
         status.radio("bluetooth");
         if (!wait([&] { return adapter.powered() && status.state()["bluetooth"].toBool(); }))
             return 10;
@@ -417,6 +679,15 @@ echo '[{"index":42,"name":"speakers","description":"Fixture","volume":{"front":{
         status.dismissNotice(id);
         if (!status.notices().isEmpty() || status.editCapture(id).isEmpty())
             return 42;
+        // A backend already owned by Plasma must remain untouched. When
+        // it exits, take over and destroy the feed with a banner still open.
+        if (!fixtureBus.registerService(backend))
+            return 109;
+        status.setNotificationFallback(true);
+        if (!fixtureBus.unregisterService(notifications) || !wait(serving) ||
+            backendOwner() != fixtureBus.baseService() || !fixtureBus.unregisterService(backend) ||
+            !wait([&] { return backendOwner() == primary; }) || !deliver(chat, fields) || status.banners().isEmpty())
+            return 110;
         QFile file(dir.filePath("pid"));
         if (!file.open(QIODevice::ReadOnly) || (pid = file.readAll().trimmed().toLongLong()) <= 1)
             return 5;

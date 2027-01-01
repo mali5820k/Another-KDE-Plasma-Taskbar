@@ -62,18 +62,49 @@ void NotificationFeed::start() {
         return;
     bus.connect("org.kde.Spectacle", "/", "org.kde.Spectacle", "ScreenshotTaken",
                 this, SLOT(screenshotTaken(QString)));
+    started = true;
     service.setConnection(bus);
     service.addWatchedService(notificationService);
     connect(&service, &QDBusServiceWatcher::serviceOwnerChanged, this,
             [this](auto, auto, auto next) { subscribe(next); });
     subscribe(bus.interface()->serviceOwner(notificationService).value());
 }
+void NotificationFeed::setFallback(bool enabled) {
+    if (fallback == enabled)
+        return;
+    fallback = enabled;
+    if (!started)
+        return;
+    if (!enabled && server.active()) {
+        server.release();
+        subscribe({});
+    } else if (enabled && owner.isEmpty()) {
+        subscribe({});
+    }
+}
+
 void NotificationFeed::subscribe(const QString& next) {
-    owner = next;
-    notices.removeIf([](const auto& n) { return n.capturePath.isEmpty(); });
-    available = false;
+    const auto bus = QDBusConnection::sessionBus();
+    if (server.active() && next != bus.baseService())
+        server.release();
+    QString current = next;
+    if (current.isEmpty() && fallback && server.claim())
+        current = bus.baseService();
+    if (owner != current) {
+        localControls = false;
+        // Each server has its own ID namespace. Keep past messages readable
+        // without letting a new owner replace them using a recycled ID.
+        notices.removeIf([](const auto& n) { return n.transient && !n.content.value("critical").toBool(); });
+        for (auto& notice : notices)
+            if (notice.id > 0) {
+                notice.id = nextCapture--;
+                notice.content.remove("actions");
+            }
+    }
+    owner = current;
+    available = server.active();
     emit changed();
-    if (owner.isEmpty())
+    if (owner.isEmpty() || available)
         return;
     call(this, QDBusConnection::sessionBus(), owner, "/org/freedesktop/Notifications",
          "org.kde.NotificationManager", "RegisterWatcher", {}, [this, next](const QDBusMessage& reply) {
@@ -83,6 +114,40 @@ void NotificationFeed::subscribe(const QString& next) {
              }
          });
 }
+void NotificationFeed::AKPTPreferences(bool quietMode, bool playSounds, bool useSystemChannel) {
+    if (!calledFromDBus() || message().service() != owner)
+        return;
+    localControls = true;
+    quiet = quietMode;
+    sounds = playSounds;
+    systemChannel = useSystemChannel;
+    emit changed();
+}
+
+void NotificationFeed::invoke(uint id, const QString& key) {
+    if (server.active())
+        server.invoke(id, key);
+    else if (localControls)
+        call(this, QDBusConnection::sessionBus(), owner, "/org/freedesktop/Notifications",
+             "org.akpt.NotificationControls", "Invoke", {id, key}, [](const auto&) {});
+}
+
+void NotificationFeed::testSound() {
+    if (server.active())
+        server.testSound();
+    else if (localControls)
+        call(this, QDBusConnection::sessionBus(), owner, "/org/freedesktop/Notifications",
+             "org.akpt.NotificationControls", "TestSound", {}, [](const auto&) {});
+}
+
+void NotificationFeed::preferences(bool quietMode, bool playSounds, bool useSystemChannel) {
+    if (server.active())
+        server.preferences(quietMode, playSounds, useSystemChannel);
+    else if (localControls)
+        call(this, QDBusConnection::sessionBus(), owner, "/org/freedesktop/Notifications",
+             "org.akpt.NotificationControls", "Preferences", {quietMode, playSounds, useSystemChannel}, [](const auto&) {});
+}
+
 QVariantList NotificationFeed::history() const {
     QVariantList rows;
     QList<QVariantMap> seen;
@@ -105,13 +170,28 @@ void NotificationFeed::dismiss(qint64 id) {
         if (entry.id != id)
             continue;
         const auto content = entry.content;
-        notices.removeIf([&](const auto& notice) { return notice.content == content; });
+        QList<uint> closing;
+        notices.removeIf([&](const auto& notice) {
+            if (notice.content != content)
+                return false;
+            if (notice.id > 0)
+                closing.append(uint(notice.id));
+            return true;
+        });
+        for (uint key : closing)
+            server.finish(key, 2);
         emit changed();
         return;
     }
 }
 
 void NotificationFeed::clear() {
+    if (server.active()) {
+        const auto entries = notices;
+        for (const auto& n : entries)
+            if (n.id > 0)
+                server.finish(uint(n.id), 2);
+    }
     if (notices.removeIf([](const auto& n) { return n.capturePath.isEmpty(); }))
         emit changed();
 }
@@ -144,10 +224,15 @@ QString NotificationFeed::editCapture(qint64 id) const {
 }
 
 void NotificationFeed::Notify(uint id, const QString& app, uint replaces, const QString&,
-                              const QString& summary, const QString& body, const QStringList&,
+                              const QString& summary, const QString& body, const QStringList& actions,
                               const QVariantMap& hints, int) {
     if (!calledFromDBus() || message().service() != owner)
         return;
+    receive(id, app, replaces, summary, body, hints, localControls ? actions : QStringList{});
+}
+
+void NotificationFeed::receive(uint id, const QString& app, uint replaces, const QString& summary,
+                               const QString& body, const QVariantMap& hints, const QStringList& actions) {
     notices.removeIf([&](const auto& n) { return n.id == id || (replaces && n.id == replaces); });
     // A background save may also produce a Plasma popup. Only merge it with
     // a capture already reported by Spectacle itself, never launch a hint URL.
@@ -167,6 +252,11 @@ void NotificationFeed::Notify(uint id, const QString& app, uint replaces, const 
     if (Qt::mightBeRichText(text))
         text = QTextDocumentFragment::fromHtml(text).toPlainText();
     QVariantMap content{{"app", app.left(120)}, {"summary", summary.left(320).trimmed()}, {"body", text}};
+    QVariantList buttons;
+    for (int i = 0; i + 1 < actions.size(); i += 2)
+        buttons.append(QVariantMap{{"key", actions[i]}, {"label", actions[i + 1]}});
+    if (!buttons.isEmpty())
+        content["actions"] = buttons;
     // The desktop entry is stable across localized names and changing window titles.
     content["desktopId"] = hints.value("desktop-entry").toString().trimmed().left(512);
     // Crash reporters can revoke a popup when the reporting process
@@ -190,12 +280,21 @@ void NotificationFeed::CloseNotification(uint id) {
 void NotificationFeed::NotificationClosed(uint id, uint reason) {
     if (!calledFromDBus() || message().service() != owner)
         return;
+    closed(id, reason);
+}
+
+void NotificationFeed::closed(uint id, uint reason) {
     // Expiration ends the popup. Keep ordinary messages until dismissed.
-    if (notices.removeIf([&](const auto& n) {
+    const bool removed = notices.removeIf([&](const auto& n) {
             if (n.id != id || (reason != 2 && n.content.value("critical").toBool()))
                 return false;
             return reason != 1 || n.transient;
-        }))
+        });
+    bool stripped = false;
+    for (auto& notice : notices)
+        if (notice.id == id)
+            stripped = notice.content.remove("actions") > 0;
+    if (removed || stripped || server.active())
         emit changed();
 }
 DesktopStatus::DesktopStatus(QObject* parent) : QObject(parent) {
@@ -217,6 +316,12 @@ DesktopStatus::DesktopStatus(QObject* parent) : QObject(parent) {
     connect(&audioRefresh, &QTimer::timeout, this, &DesktopStatus::refreshAudio);
     connect(&networkRefresh, &QTimer::timeout, this, &DesktopStatus::refreshNetwork);
     connect(&feed, &NotificationFeed::changed, this, [this] {
+        data["notificationControls"] = feed.serving() || feed.localControls;
+        data["notificationQuiet"] = feed.quiet;
+        data["notificationSounds"] = feed.sounds;
+        data["notificationSystemChannel"] = feed.systemChannel;
+        data["notificationFallbackActive"] = feed.serving();
+        data["notificationServerPresent"] = feed.hasServer();
         data["notificationsAvailable"] = feed.available;
         emit noticesChanged();
         emit changed();

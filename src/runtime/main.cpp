@@ -2,6 +2,7 @@
 #include "core/Version.hpp"
 #include "runtime/PanelController.hpp"
 #include "runtime/PanelChild.hpp"
+#include "runtime/PlasmaWorkArea.hpp"
 #include "runtime/ActionSequence.hpp"
 #include "runtime/DesktopStatus.hpp"
 #include "runtime/RuntimeIdentity.hpp"
@@ -276,6 +277,7 @@ int main(int argc, char** argv) {
     Appearance appearance;
     bool warnings = false;
     DesktopStatus desktopStatus;
+    bool fallbackRequested = false;
     auto configureTray = [&](const QVariantMap& panel) {
         if (preview)
             return;
@@ -286,6 +288,11 @@ int main(int argc, char** argv) {
                     peers.append(QString::fromStdString(peer.id));
         desktopStatus.setPanel(panelId, peers);
         const auto items = panel.value("elements").toList();
+        fallbackRequested = std::any_of(items.begin(), items.end(), [](const QVariant& item) {
+            const auto element = item.toMap();
+            return element.value("type") == "tray" &&
+                   element.value("options").toMap().value("notificationFallback", true).toBool();
+        });
         desktopStatus.setAudioBadges(std::any_of(items.begin(), items.end(), [](const QVariant& item) {
             const auto element = item.toMap();
             return element.value("type") == "launchers" &&
@@ -345,6 +352,8 @@ int main(int argc, char** argv) {
         else
             qWarning() << "Could not register launcher for" << output->name() << result.error().message();
     };
+    PlasmaWorkArea desktopArea(preview || !bus.isConnected() ? QString{} :
+                               mirror.isEmpty() ? ownerService : mirrorService(mirror));
     QHash<QString, PanelChild*> mirrors;
     QMetaObject::Connection geometryConnection;
     QTimer reconfigure;
@@ -377,6 +386,8 @@ int main(int argc, char** argv) {
             }
         }
         if (!screen) {
+            desktopStatus.setNotificationFallback(false);
+            desktopArea.update({}, {});
             window->hide();
             return;
         }
@@ -432,7 +443,14 @@ int main(int argc, char** argv) {
             // KWin adds the anchored edge margin to a positive exclusive zone.
             layerWindow->setExclusiveZone(model.value("visibility").toString() == "always" ? thickness : 0);
         }
+        // Reserve the floating footprint even while docked so desktop icons
+        // do not reshuffle when a window is maximized or restored.
+        const int inset = thickness + margin;
+        const QRect area = geometry.adjusted(edge == "left" ? inset : 0, edge == "top" ? inset : 0,
+                                            edge == "right" ? -inset : 0, edge == "bottom" ? -inset : 0);
+        desktopArea.update(screen->name(), model.value("visibility") == "always" ? area : QRect{});
         controller.attachWindow(window, layerWindow, window->size(), preview);
+        desktopStatus.setNotificationFallback(fallbackRequested);
         window->show();
     };
     QObject::connect(&reconfigure, &QTimer::timeout, &app, apply);

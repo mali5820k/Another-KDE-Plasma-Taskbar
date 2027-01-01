@@ -35,8 +35,9 @@ leaves your draft alone. New panels get this option after the first save.
 **Revert** discards pending edits.
 
 To keep maximized windows clear of the taskbar, select the panel and check
-**Layout → Reserve space for this panel**. The reserved strip includes the
-floating margin. **Layout → Float until a window is maximized or tiled** adds
+**Layout → Reserve space for this panel**. AKPT also tells Plasma to keep
+desktop icons clear of the panel. That space includes the floating margin
+even when the panel docks, so maximizing a window keeps the icon grid stable. **Layout → Float until a window is maximized or tiled** adds
 an 8 px gap by default. A full-length floating panel leaves the same gap at both ends.
 The panel docks on the affected display and floats
 again when the window is restored. **Style → Taskbar and popup theme → Glass
@@ -309,6 +310,53 @@ The next three views use simulated devices and connections.
 
 ## Notifications and screenshots
 
+**Using AKPT as your only panel.** AKPT handles new notifications automatically
+when no desktop notification service is running. You can remove the last Plasma
+panel without adding a separate Notifications widget. When Plasma takes over
+again, AKPT returns to showing its messages in the bell.
+
+**Flatpak alerts.** On KDE systems that use `plasmanotify`, the same panel
+can receive alerts from the desktop portal. They use the same bell, banner
+settings and action buttons as other alerts. The portal still checks each
+app’s permission. AKPT leaves an existing backend alone and releases its
+fallback when Plasma takes over. There’s no separate service to enable.
+
+If one app is missing, check its desktop notification settings and run
+`flatpak permission-show APP_ID` with the app’s Flatpak ID. A `no` entry for
+notifications blocks delivery before the alert reaches AKPT.
+
+**Choose a display.** Under **System tray → Layout**, leave **Handle alerts if
+Plasma is unavailable** checked on the panel you prefer. If several panels are
+eligible, one shows banners and the others receive messages in their bells.
+Another eligible panel can take over when you stop the first. To disable the
+fallback entirely, uncheck the option on every panel and apply.
+
+**When AKPT handles alerts**, open the bell to change **Do Not Disturb** or
+**Sounds**. Do Not Disturb silences all alerts and hides banners while keeping
+ordinary messages in history. Turning it off leaves past messages in the bell.
+Sounds can be muted independently. AKPT remembers both choices across panels
+and restarts. Plasma keeps its own settings.
+
+Up to three banners appear at once. A thin line along the bottom shrinks as
+the banner approaches its timeout. Alerts that stay open until dismissed
+have no countdown. While an alert is active, buttons in its
+banner and history card send the chosen action to the app. Once the alert
+expires, the buttons disappear. Ordinary messages stay in memory until you
+dismiss them or stop the panel. Transient alerts disappear when they expire.
+
+**Choose a sound channel.** When AKPT handles alerts, open the bell and
+choose **Standard audio** (the default) for normal application playback or
+**System notifications** to use the desktop’s notification volume and mute
+settings. The selection applies across panels and survives restarts. It
+doesn’t change the system mixer or sounds played directly by an app.
+
+Click **Test sound** to preview the default chime without creating a banner
+or history entry. Turn **Sounds** on and **Do Not Disturb** off to enable
+the button. If only Standard audio is audible, check the desktop’s notification
+volume. AKPT uses the Ocean message chime when installed, with the freedesktop
+chime as a fallback. Playback requires `pw-play` or `canberra-gtk-play`.
+Apps can request a specific sound or silence.
+
 **Incoming alerts.** To put new banners near the bell, open **System tray →
 Layout → Incoming alerts · Plasma** in Studio.
 
@@ -320,8 +368,10 @@ Layout → Incoming alerts · Plasma** in Studio.
 
 The position stays fixed until you change it. If you move the tray, match
 it again. Choose **Near Plasma widget** and apply to restore automatic
-placement by Plasma’s own notification widget. Plasma controls the display,
-slide direction and speed. Panel presets, Undo and Revert leave this desktop
+placement by Plasma’s own notification widget. AKPT also reads the six fixed
+positions. In automatic mode it uses the right end of a horizontal panel
+or the lower end of a vertical panel. Plasma controls animation while its
+service is active. Panel presets, Undo and Revert leave this desktop
 setting alone.
 
 **Notification history.** Click the bell to open the right sidebar. For a

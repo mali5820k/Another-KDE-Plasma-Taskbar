@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "runtime/FileWatch.hpp"
+#include "runtime/NotificationServer.hpp"
 #include <QDateTime>
 #include <QDBusContext>
 #include <QDBusServiceWatcher>
@@ -18,16 +19,35 @@ class NotificationFeed final : public QObject, protected QDBusContext {
     void dismiss(qint64 id);
     QString editCapture(qint64 id) const;
     void clear();
+    bool hasServer() const { return !owner.isEmpty(); }
+    void setFallback(bool enabled);
+    QVariantList banners() const { return server.banners(); }
+    bool serving() const { return server.active(); }
     bool available = false;
+    bool localControls = false;
+    bool quiet = false;
+    bool sounds = true;
+    bool systemChannel = false;
+    void testSound();
+    void invoke(uint id, const QString& key);
+    void preferences(bool quietMode, bool playSounds, bool useSystemChannel);
   signals:
     void changed();
   public slots:
     Q_NOREPLY void Notify(uint id, const QString& app, uint, const QString&, const QString&, const QString&,
                           const QStringList&, const QVariantMap&, int);
+    Q_NOREPLY void AKPTPreferences(bool quietMode, bool playSounds, bool useSystemChannel);
     Q_NOREPLY void CloseNotification(uint id);
     Q_NOREPLY void NotificationClosed(uint id, uint);
 
   private:
+    friend class NotificationServer;
+    void receive(uint id, const QString& app, uint replaces, const QString& summary,
+                 const QString& body, const QVariantMap& hints, const QStringList& actions);
+    void closed(uint id, uint reason);
+    bool fallback = false;
+    bool started = false;
+    NotificationServer server{*this};
     Q_SLOT void screenshotTaken(const QString& fileName);
     QDBusServiceWatcher service;
     // Negative keys never collide with notification-server IDs.
@@ -52,6 +72,7 @@ class DesktopStatus final : public QObject {
     Q_PROPERTY(QStringList promoted READ promoted NOTIFY placementChanged)
     Q_PROPERTY(QVariantMap state READ state NOTIFY changed)
     Q_PROPERTY(QVariantMap launcherCounts READ launcherCounts NOTIFY launcherCountsChanged)
+    Q_PROPERTY(QVariantList banners READ banners NOTIFY noticesChanged)
     Q_PROPERTY(QVariantList notices READ notices NOTIFY noticesChanged)
   public:
     explicit DesktopStatus(QObject* parent = nullptr);
@@ -72,8 +93,14 @@ class DesktopStatus final : public QObject {
     QVariantMap launcherCounts() const;
     QVariantList notices() const { return feed.history(); }
     Q_INVOKABLE QString editCapture(qint64 id) const { return feed.editCapture(id); }
+    Q_INVOKABLE void invokeNotice(uint id, const QString& key) { feed.invoke(id, key); }
+    Q_INVOKABLE void testNotificationSound() { feed.testSound(); }
+    Q_INVOKABLE void setNotificationSystemChannel(bool enabled) { feed.preferences(feed.quiet, feed.sounds, enabled); }
+    Q_INVOKABLE void notificationPreferences(bool quiet, bool sounds) { feed.preferences(quiet, sounds, feed.systemChannel); }
     Q_INVOKABLE void dismissNotice(qint64 id) { feed.dismiss(id); }
     Q_INVOKABLE void clearNotices() { feed.clear(); }
+    void setNotificationFallback(bool enabled) { feed.setFallback(enabled); }
+    QVariantList banners() const { return feed.banners(); }
     void startNotifications() { feed.start(); }
     Q_INVOKABLE void view(const QString& section);
     Q_INVOKABLE void audio(const QString& kind, int index, const QString& operation, int value = 0);

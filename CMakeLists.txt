@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(AKPT VERSION 1.0.0 LANGUAGES CXX)
+project(AKPT VERSION 1.0.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -178,8 +178,11 @@ if(AKPT_BUILD_GUI)
           src/runtime/ApplicationCatalog.cpp
           src/runtime/ApplicationCatalog.hpp
           src/runtime/PanelController.cpp
+          src/runtime/PlasmaWorkArea.cpp
           src/runtime/BackgroundApps.cpp
           src/runtime/DesktopStatus.cpp src/runtime/DesktopStatus.hpp
+          src/runtime/NotificationPortal.cpp src/runtime/NotificationPortal.hpp
+          src/runtime/NotificationServer.cpp src/runtime/NotificationServer.hpp
           src/runtime/PanelController.hpp
           src/runtime/StatusNotifierIcon.cpp
           src/runtime/StatusNotifierIcon.hpp
@@ -195,6 +198,7 @@ if(AKPT_BUILD_GUI)
         target_link_libraries(akpt-service PRIVATE akpt_layout Qt6::DBus)
         add_dependencies(akpt-manager akpt-service)
         target_link_libraries(akpt-panel PRIVATE akpt_runtime)
+        target_compile_definitions(akpt_runtime PRIVATE AKPT_VERSION="${PROJECT_VERSION}")
         qt_add_qml_module(akpt-panel URI AKPT.Panel VERSION 1.0
           QML_FILES ${akpt_shared_qml}
             qml/MenuSurface.qml
@@ -207,7 +211,7 @@ if(AKPT_BUILD_GUI)
             qml/PanelElement.qml
             qml/PanelRegions.qml
             qml/CalendarView.qml
-            qml/NotificationDrawer.qml
+            qml/NotificationDrawer.qml qml/NotificationBanners.qml qml/NotificationActions.qml
             qml/Panel.qml
             qml/StatusView.qml)
         target_link_libraries(akpt_runtime PUBLIC

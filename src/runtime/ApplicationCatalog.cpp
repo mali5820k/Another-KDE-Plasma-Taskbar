@@ -619,6 +619,8 @@ void ApplicationCatalog::refresh() {
 }
 
 bool ApplicationCatalog::matchesTrayExecutable(const QString& identity, const QString& executable) const {
+    if (QFileInfo(executable).fileName() == "xdg-dbus-proxy")
+        return false;
     const auto id = trayMetadata(identity).value("id").toString();
     const auto* entry = find(id);
     if (!entry || executable.isEmpty())

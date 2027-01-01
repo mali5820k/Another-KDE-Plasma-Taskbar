@@ -28,6 +28,10 @@ AKPT communicates with KWin, desktop portals, Flatpak, Klipper, NetworkManager,
 BlueZ, UPower and other installed services through their public interfaces.
 The AKPT launcher shortcut is an independently written KWin script.
 
+Notification sounds use the system’s optional `canberra-gtk-play` from
+libcanberra (LGPL 2.1 or later) or `pw-play` from PipeWire. The desktop
+supplies the sound theme. The archive includes no audio helpers or sounds.
+
 ## Redistribution
 
 Keep this file and LICENSE with the binaries. Users can replace the shared

@@ -13,6 +13,7 @@
 
 #include "runtime/IconTheme.hpp"
 #include <QDBusVariant>
+#include <QFile>
 #include <QFileInfo>
 #include <QIcon>
 #include <QRegion>
@@ -24,6 +25,8 @@
 #include <QQmlEngine>
 #include <QQuickWindow>
 #include <QScreen>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QUrl>
 #include <algorithm>
 #include <utility>
@@ -422,6 +425,12 @@ void PanelController::readItem(const QString& key) {
                 if (pid.isValid()) {
                     const QFileInfo exe(QString("/proc/%1/exe").arg(pid.value()));
                     owner = QFileInfo(exe.symLinkTarget()).fileName();
+                    if (owner == "xdg-dbus-proxy") {
+                        // The bus peer forwards messages for the sandbox. Use its
+                        // scope for presentation only, never as a process target.
+                        QFile scope(QString("/proc/%1/cgroup").arg(pid.value()));
+                        owner = scope.open(QIODevice::ReadOnly) ? flatpakTrayId(scope.read(16384)) : QString{};
+                    }
                 }
                 trayOwners_.insert(key, {sender, owner});
                 acceptItem(key, values, owner);
@@ -447,9 +456,17 @@ void PanelController::acceptItem(const QString& key, const QVariantMap& values, 
             source = statusNotifierPixmapDataUrl(values.value("IconPixmap"), height);
         auto title = values.value("Title").toString();
         const auto id = values.value("Id").toString();
-        const auto app = applications_.trayMetadata(owner.isEmpty() ? id : owner);
-        if (title.isEmpty() || title == id)
-            title = app.value("name", owner.isEmpty() ? id : owner).toString();
+        const auto hint = title.isEmpty() ? statusNotifierToolTipTitle(values.value("ToolTip")) : QString{};
+        auto app = applications_.trayMetadata(owner.isEmpty() ? id : owner);
+        if (app.isEmpty() && !hint.isEmpty())
+            app = applications_.trayMetadata(hint);
+        if (app.isEmpty() && !owner.isEmpty() && !id.isEmpty())
+            app = applications_.trayMetadata(id);
+        if (title.isEmpty() || title == id) {
+            title = app.value("name").toString();
+            if (title.isEmpty())
+                title = hint.isEmpty() ? (owner.isEmpty() ? id : owner) : hint;
+        }
         if (source.isEmpty() && QFileInfo(icon).isAbsolute() && QFileInfo(icon).isFile())
             source = QUrl::fromLocalFile(icon).toString();
         if (source.isEmpty() && !QIcon::hasThemeIcon(icon)) {
@@ -754,6 +771,7 @@ void PanelController::showFlyout(QQuickWindow* flyout, QPointF anchor, int width
     const int gap = (docked_ ? 0 : panel_.value("floatingMargin").toInt()) + panel_.value("height").toInt() + 6;
     const int w =
         std::min(std::clamp(width, 1, 960), std::max(1, available.width() - (vertical ? gap : 0) - 12));
+    const bool banner = flyout->objectName() == "akpt-banner";
     const bool drawer = flyout->objectName() == "akpt-notifications";
     const int h = drawer ? std::max(1, available.height() - (vertical ? 0 : gap) - 16) :
         std::min(std::clamp(height, 1, 1000), std::max(1, available.height() - (vertical ? 0 : gap) - 12));
@@ -796,7 +814,29 @@ void PanelController::showFlyout(QQuickWindow* flyout, QPointF anchor, int width
         // are included by the compositor. Our own reservation already includes the margin.
         const int inset = panel_.value("visibility") == "always" ? 8 : gap + 2;
         const bool bottom = edge == "bottom", right = edge == "right";
-        if (drawer) {
+        if (banner) {
+            // Read Plasma’s position without activating a desktop service.
+            const auto file = QStandardPaths::locate(QStandardPaths::GenericConfigLocation, "plasmanotifyrc");
+            QString position;
+            if (!file.isEmpty())
+                position = QSettings(file, QSettings::IniFormat).value("Notifications/PopupPosition").toString();
+            const QStringList positions{"CloseToWidget", "TopLeft", "TopCenter", "TopRight",
+                                        "BottomLeft", "BottomCenter", "BottomRight"};
+            bool numeric = false;
+            const int index = position.toInt(&numeric);
+            if (numeric)
+                position = positions.value(index);
+            if (!positions.contains(position) || position == "CloseToWidget")
+                position = edge == "top" ? "TopRight" : edge == "left" ? "BottomLeft" : "BottomRight";
+            const bool top = position.startsWith("Top");
+            Layer::Anchors anchors{top ? Layer::AnchorTop : Layer::AnchorBottom};
+            if (!position.endsWith("Center"))
+                anchors |= position.endsWith("Left") ? Layer::AnchorLeft : Layer::AnchorRight;
+            layer->setAnchors(anchors);
+            layer->setMargins({edge == "left" ? inset : 8, edge == "top" ? inset : 8,
+                               right ? inset : 8, bottom ? inset : 8});
+            layer->setDesiredSize(QSize(w, h));
+        } else if (drawer) {
             // Let KWin resolve the usable height after all reserved panel edges.
             layer->setAnchors(Layer::Anchors{Layer::AnchorTop, Layer::AnchorBottom, Layer::AnchorRight});
             layer->setMargins({0, edge == "top" ? inset : 8, right ? inset : 8, bottom ? inset : 8});
@@ -811,13 +851,13 @@ void PanelController::showFlyout(QQuickWindow* flyout, QPointF anchor, int width
                                right ? inset : 0, bottom ? inset : 0});
         }
         layer->setExclusiveZone(0);
-        const bool hint = flyout->objectName() == "akpt-hint" || flyout->objectName() == "akpt-windows";
+        const bool hint = banner || flyout->objectName() == "akpt-hint" || flyout->objectName() == "akpt-windows";
         layer->setActivateOnShow(!hint);
         layer->setKeyboardInteractivity(hint ? Layer::KeyboardInteractivityNone
                                              : Layer::KeyboardInteractivityExclusive);
     }
     flyout->installEventFilter(this);
     flyout->show();
-    if (flyout->objectName() != "akpt-hint" && flyout->objectName() != "akpt-windows")
+    if (!banner && flyout->objectName() != "akpt-hint" && flyout->objectName() != "akpt-windows")
         flyout->requestActivate();
 }

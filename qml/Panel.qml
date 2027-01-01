@@ -46,6 +46,11 @@ Window {
     property var openFlyout: null
     readonly property alias hintSurface: hintWindow
     property var collapsed: panelWindow.desktopStatus.collapsed
+    NotificationBanners {
+        backend: panelWindow.desktopStatus
+        controller: panelWindow.panelController
+        colors: panelWindow.trayColors
+    }
     Window {
         id: hintWindow
         property Item owner

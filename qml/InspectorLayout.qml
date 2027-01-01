@@ -136,6 +136,16 @@ InspectorOptions {
             choice: page.inspector.workspace.options.notificationView || "sidebar"
             onEdited: v => page.inspector.workspace.changeOptions({notificationView: v})
         }
+        StudioCheck {
+            visible: parent.tray
+            text: "Handle alerts if Plasma is unavailable"
+            checked: page.inspector.workspace.options.notificationFallback !== false
+            onClicked: page.inspector.workspace.changeOptions({notificationFallback: checked})
+        }
+        InspectorControls.Note {
+            visible: parent.tray
+            text: "For desktops without Plasma’s Notifications widget. One running panel shows banners until Plasma takes over again."
+        }
         PlasmaBannerSettings {
             visible: parent.tray
             settings: page.inspector.backend.plasmaBanners

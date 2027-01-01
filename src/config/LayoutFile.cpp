@@ -218,6 +218,8 @@ bool LayoutFile::validOptions(const std::string& type, const QVariantMap& option
                 continue;
         }
         if (type == "launchers" || type == "tray") {
+            if (type == "tray" && key == "notificationFallback" && it->typeId() == QMetaType::Bool)
+                continue;
             if (type == "tray" && key == "notificationView" && (*it == "sidebar" || *it == "popover"))
                 continue;
             if (key == "iconSpacing" && value >= 0 && value <= 36)
