@@ -254,7 +254,7 @@ Item {
             source: "WidgetNode.qml"
             onLoaded: {
                 root.bindChild(item, () => modelData.n, () => modelData.i);
-                item.placementParent = root;
+                layerNode.placementParent = root;
             }
         }
     }

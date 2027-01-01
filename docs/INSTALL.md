@@ -4,9 +4,12 @@
 
 ## Local installation and removal
 
-The scripts install for the current user only. Do not use sudo. The x86-64
-archive installs the binaries from its `usr/` folder. The source installer
-checks `build/user-install/`, `build/`, `build/release/` and `build/dev/` in
+Run `./install.sh` and `./uninstall.sh` as your regular user. Both scripts
+refuse to run as root. Installing missing system packages through your
+distribution’s package manager may require administrator privileges.
+
+The x86-64 archive installs the binaries from its `usr/` folder. The source
+installer checks `build/user-install/`, `build/`, `build/release/` and `build/dev/` in
 that order. It prints the build it selects and uses CMake to stage the files.
 Builds from another checkout, incomplete builds and builds older than source
 edits are skipped. If none qualify, it builds a Release configuration in
@@ -19,6 +22,10 @@ edits are skipped. If none qualify, it builds a Release configuration in
   `os-release`. It covers Fedora, Nobara, Debian, Ubuntu, Arch, CachyOS and
   NixOS. Other systems get the general requirements. Package availability
   and Qt versions depend on your distribution release.
+
+If the 1.0.1 archive reports `Qt_6.11_PRIVATE_API` on Fedora 45 with Qt
+6.12, [verify and extract 1.0.2](RELEASE-NOTES.md#try-it-out) into a
+new folder. Run `./install.sh` there to replace the old binaries.
 
 For a custom LayerShellQt installation, set `LayerShellQt_DIR` to the
 directory containing `LayerShellQtConfig.cmake`.

@@ -14,7 +14,7 @@ ApplicationWindow {
     width: 560
     minimumWidth: 380
     height: Math.min(implicitHeightNeeded, Screen.height - 80)
-    readonly property int implicitHeightNeeded: form.implicitHeight + footer.implicitHeight + 62
+    readonly property int implicitHeightNeeded: form.implicitHeight + shortcutFooter.implicitHeight + 62
     color: "#20242a"
     palette.windowText: "#f3f5f6"
     palette.text: "#f3f5f6"
@@ -76,7 +76,7 @@ ApplicationWindow {
     }
     ScrollView {
         id: scroll
-        anchors { top: parent.top; left: parent.left; right: parent.right; bottom: footer.top; margins: 22 }
+        anchors { top: parent.top; left: parent.left; right: parent.right; bottom: shortcutFooter.top; margins: 22 }
         contentWidth: availableWidth
         clip: true
         ColumnLayout {
@@ -181,7 +181,7 @@ ApplicationWindow {
         }
     }
     ColumnLayout {
-        id: footer
+        id: shortcutFooter
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 18 }
         Label {
             id: error

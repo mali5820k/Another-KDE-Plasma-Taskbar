@@ -3,14 +3,20 @@
 # Run in a disposable distribution environment with system Qt and LayerShellQt.
 set -eu
 src=$(cd "$(dirname "$0")/.." && pwd)
+# Preserve the absolute-path staging command used inside the sandbox.
+case ${1:-} in
+    /*) [ "$#" -eq 1 ] || exit 2 ;;
+    *) exec bash "$src/packaging/test-distribution.sh" "$@" ;;
+esac
 out=${1:?Specify a new absolute directory for the builds and staged installation}
-case "$out" in /*) ;; *) echo "Expected an absolute output path" >&2; exit 2 ;; esac
 mkdir "$out"
 cd "$out"
 for mode in tests production; do
     tests=ON
     if [ "$mode" = production ]; then tests=OFF; fi
-    cmake -G Ninja -S "$src" -B "$mode" -DCMAKE_BUILD_TYPE=Release \
+    # Ahead-of-time QML code binds the archive to Qt's private minor-version
+    # ABI. Ship the embedded QML source for compilation by the receiving Qt.
+    cmake -DQT_QML_NO_CACHEGEN=ON -G Ninja -S "$src" -B "$mode" -DCMAKE_BUILD_TYPE=Release \
         -DAKPT_REQUIRE_GUI=ON -DAKPT_REQUIRE_PANEL=ON -DAKPT_BUILD_TESTS="$tests" \
         -DCMAKE_INSTALL_PREFIX=/usr
     cmake --build "$mode" --parallel "${JOBS:-4}"

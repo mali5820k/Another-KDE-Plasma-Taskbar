@@ -39,7 +39,7 @@ Item {
         interval: 0
         onTriggered: {
             var extent = contents.endPadding * 2;
-            for (var i = 0; i < regionRepeater.count; ++i) {
+            for (let i = 0; i < regionRepeater.count; ++i) {
                 const item = regionRepeater.itemAt(i) as Region;
                 if (item && item.modelData.end > item.modelData.start)
                     extent = Math.max(extent, contents.endPadding * 2 + (item.preferredExtent + 2 * item.inset) * 10000 / (item.modelData.end - item.modelData.start));

@@ -1,4 +1,4 @@
-# Another KDE Plasma Taskbar 1.0.1
+# Another KDE Plasma Taskbar
 
 AKPT is a customizable taskbar for KDE Plasma on Wayland. Start with one bar across all your screens, or give each display its own layout and keep just the parts you want in sync.
 
@@ -68,9 +68,10 @@ Plasma controls animation while it handles alerts.
 
 You'll need Python 3.9 or newer. Run the installer as your regular user.
 
-- **Nobara 44 x86-64** — [Verify and extract](docs/RELEASE-NOTES.md#try-it-out)
-  `akpt-1.0.1.tar.gz` and open a terminal
-  in the folder containing `usr/` and `install.sh`. This skips compilation.
+- **Binary release (x86-64)** — [Verify and extract](docs/RELEASE-NOTES.md#try-it-out)
+  the AKPT archive and open a terminal in the folder containing `usr/`
+  and `install.sh`. This skips compilation. Check the [tested systems and
+  runtime requirements](docs/RELEASE-NOTES.md#verification) before downloading.
 - **Source checkout** — The installer looks for a current local build first.
   If it needs to compile, it prints the [build requirements](#build-and-run)
   and suggested packages for your distribution. Run `./install.sh --build-deps`
@@ -132,7 +133,7 @@ Qt 6.8 or newer, LayerShellQt 6 and the Wayland client development files.
 <details>
 <summary>Packages and optional desktop features</summary>
 
-On Fedora 44 the build packages are `gcc-c++`, `cmake`, `make`,
+On Fedora the build packages are `gcc-c++`, `cmake`, `make`,
 `qt6-qtbase-devel`, `qt6-qtdeclarative-devel`, `qt6-qtwayland-devel`,
 `layer-shell-qt-devel`, `wayland-devel` and `wayland-protocols-devel`.
 If CMake can't find LayerShellQt on Fedora or Nobara, install the development

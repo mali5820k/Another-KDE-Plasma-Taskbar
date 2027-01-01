@@ -229,19 +229,47 @@ stand-in children on a private bus and removes the unit on exit.
 TEST_USER_BUS="$DBUS_SESSION_BUS_ADDRESS" dbus-run-session -- python3 tests/supervisor.py build/akpt-service --systemd
 ```
 
-For a distribution check, run these commands in a clean Fedora 44 container
-from the repository root.
+### Repeatable distribution checks
+
+Run from the checkout on an x86-64 Linux host with unprivileged user
+namespaces, Bash, Bubblewrap, Skopeo, bsdtar, jq, flock and GNU coreutils.
+Run as your regular user. The first run downloads an official container
+image and the build dependencies. Allow a few gigabytes per version.
 
 ```sh
-dnf install -y --setopt=install_weak_deps=False cmake dbus-daemon desktop-file-utils \
-    gcc-c++ glib2 google-noto-sans-fonts layer-shell-qt-devel ninja-build python3 \
-    qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland-devel wayland-devel \
-    wayland-protocols-devel shadow-utils util-linux
-python3 tests/installer_discovery.py
-sh packaging/check-distribution.sh /verification
-useradd -m tester
-runuser -u tester -- python3 tests/user_install.py /verification/stage
+./packaging/check-distribution.sh --list
+./packaging/check-distribution.sh fedora 45 --prepare
+./packaging/check-distribution.sh fedora 45
+./packaging/check-distribution.sh fedora 45 --archive build/akpt-1.0.2.tar.gz
+./packaging/check-distribution.sh ubuntu 26.04 --source --cleanup
+./packaging/check-distribution.sh debian 13 --cleanup
 ```
 
-Archive the contents of `/verification/stage`, including both scripts and
-the packaging directory.
+| Option | Effect |
+| --- | --- |
+| No option or `--source` | Run clean test and production builds, then check the staged installation. Set `JOBS=2` to limit parallel compilation. |
+| `--archive PATH` | Test the exact tarball without recompiling it. Check startup, example layouts, installation, updates and removal. |
+| `--prepare` | Download and set up dependencies without running tests. |
+| `--refresh` | Refresh package metadata and resolve dependencies again using the cached base image. |
+| `--cleanup` alone | Remove the selected distro and version from the checkout’s ignored `.cache/` directory. No downloads or tests. |
+| `--source --cleanup` or `--archive PATH --cleanup` | Remove that cache after the check, even on failure. Keep the exit code and original archive. |
+
+Use a release number for Fedora or Debian and a year and month for Ubuntu.
+Available tags, package names, Qt versions and compiler support vary.
+A distro listed by the script can still fail a compatibility check. Include
+the distro, release, Qt version and first error in a report.
+
+Fedora uses DNF. Ubuntu and Debian use APT to resolve and download packages,
+then extract them without running service setup scripts. The test phase
+runs offline with a read-only system and checkout, temporary home, private
+processes and offscreen Qt rendering. A Plasma login and compositor behavior
+require separate desktop tests.
+
+The distribution build embeds QML source and lets the installed Qt
+compile it to avoid linking to private QML symbols tied to one Qt minor
+version. The public Qt version and library requirements still apply.
+
+To keep a staged distribution for packaging, run
+`sh packaging/check-distribution.sh /verification` inside a disposable
+build environment with the same dependencies. Archive the contents of
+`/verification/stage`, including both scripts and the packaging directory.

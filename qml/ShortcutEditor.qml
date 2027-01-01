@@ -42,7 +42,7 @@ Dialog {
         folder.text = "";
         iconField.text = "";
         useBundle.checked = !!bundle.icon;
-        action.text = "";
+        actionName.text = "";
         extra.text = "";
         extraArgs.text = "";
         error.text = "";
@@ -51,7 +51,7 @@ Dialog {
         integrate.checked = false;
         advanced.checked = false;
         name.forceActiveFocus();
-        scroll.contentItem.contentY = 0;
+        (scroll.contentItem as Flickable).contentY = 0;
     }
     Dialogs.FileDialog {
         id: picker
@@ -185,7 +185,7 @@ Dialog {
                 text: "Add a right-click launch action"
             }
             StudioField {
-                id: action
+                id: actionName
                 visible: advanced.checked
                 Layout.fillWidth: true
                 placeholderText: "Action name"
@@ -236,7 +236,7 @@ Dialog {
                 Layout.preferredWidth: 156
                 text: "Create shortcut"
                 primary: true
-                enabled: !!name.text.trim() && !!file.text && (pin.checked || menu.checked || integrate.checked) && (!advanced.checked || (!!action.text.trim() && !!extra.text))
+                enabled: !!name.text.trim() && !!file.text && (pin.checked || menu.checked || integrate.checked) && (!advanced.checked || (!!actionName.text.trim() && !!extra.text))
                 onClicked: {
                     const result = editor.catalog.createShortcut({
                         name: name.text,
@@ -249,7 +249,7 @@ Dialog {
                         identity: appId.text,
                         menu: menu.checked,
                         desktop: integrate.checked,
-                        action: advanced.checked ? action.text : "",
+                        action: advanced.checked ? actionName.text : "",
                         actionFile: extra.text,
                         actionArguments: extraArgs.text
                     });

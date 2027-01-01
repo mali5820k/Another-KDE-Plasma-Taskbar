@@ -106,7 +106,7 @@ Window {
         if (panelWindow.previewWindow || !panelWindow.sequenceRunner.prepare(sequence))
             return;
         const anchor = widgetPopup.visible ? widgetPopup.origin : source.mapToItem(contentItem, 0, 0);
-        reviewScroll.contentItem.contentY = 0;
+        (reviewScroll.contentItem as Flickable).contentY = 0;
         sequenceReview.openAt(anchor, 410, Math.min(480, 152 + panelWindow.sequenceRunner.review.length * 52));
     }
     PanelFlyout {

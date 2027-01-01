@@ -1,7 +1,19 @@
 # Contributing to Another KDE Plasma Taskbar
 
-AKPT targets KDE Plasma on Wayland. The test archive targets Fedora 44
-on x86-64. Reports from other environments help us understand compatibility.
+AKPT targets KDE Plasma on Wayland. You can check a source build or an
+existing release archive from the repository root. Run as your regular user.
+
+```sh
+./packaging/check-distribution.sh --list
+./packaging/check-distribution.sh fedora 45
+./packaging/check-distribution.sh ubuntu 26.04 --source --cleanup
+./packaging/check-distribution.sh debian 13 --cleanup
+```
+
+The first check downloads the selected distribution. Later checks reuse
+its cache. Use `--cleanup` by itself after the distro and version to clear
+just that cache. See [distribution checks](docs/ARCHITECTURE.md#repeatable-distribution-checks)
+for prerequisites, binary testing and limitations.
 
 ## Reporting a problem
 

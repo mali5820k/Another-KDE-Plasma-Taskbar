@@ -281,7 +281,7 @@ Window {
                         active: inView && settled && !!windowList.renderer && !failed
                         sourceComponent: windowList.renderer
                         onLoaded: {
-                            item.allowDmaBuf = false;
+                            stream.allowDmaBuf = false;
                             windowList.panel.panelController.previewWindowItem(card.row, item);
                         }
                         Timer {

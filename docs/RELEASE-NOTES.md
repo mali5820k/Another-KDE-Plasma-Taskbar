@@ -1,44 +1,26 @@
-# Another KDE Plasma Taskbar 1.0.1 · Notification hotfix
+# Another KDE Plasma Taskbar 1.0.2
 
-If your notifications stopped appearing after removing the last Plasma
-panel, this update lets AKPT handle them directly. You can keep a single
-taskbar without adding a desktop widget.
+## Fedora 45 startup fix
 
-## What changed
+Panel Studio could fail before opening on Fedora 45 with Qt 6.12. The
+terminal showed `Qt_6.11_PRIVATE_API` missing from `libQt6Qml.so.6`.
 
-- AKPT automatically handles incoming alerts when the desktop notification
-  service is unavailable. Plasma takes over when its service returns.
-  One running panel displays banners, even with multiple monitors.
-- Flatpak alerts sent through KDE’s `plasmanotify` backend now reach the
-  same banners and bell when AKPT handles notifications and the backend
-  is available. AKPT steps aside when Plasma returns.
-- While AKPT handles alerts, open the bell for **Do Not Disturb** and
-  **Sounds**. Quiet alerts still reach history. Action buttons on active
-  notifications send your choice back to the app.
-- **Standard audio** is the default for AKPT alerts. Choose **System
-  notifications** in the bell to use the desktop’s notification volume.
-  **Test sound** previews the chime without creating a notification.
-  All panels remember the same channel across restarts.
-- Timed AKPT banners show a thin countdown bar. When it runs out, the
-  banner disappears and ordinary messages stay in the bell.
-- History stays in memory when Plasma takes over. Messages missed before installing the fix cannot be recovered.
-- **Reserve space for this panel** now tells Plasma to keep desktop icons
-  and banners clear of the taskbar, including its floating margin.
-- Fixed tray tooltips that showed `xdg-dbus-proxy` for some Flatpak apps.
-  AKPT now checks the app’s Flatpak ID and tray tooltip when the title is missing.
+The 1.0.1 archive contained QML compiled ahead of time with Qt 6.11.
+That generated code depended on private Qt interfaces tied to the build
+machine’s Qt version. Fedora 45’s Qt 6.12 did not provide those symbols.
 
-New and existing layouts use the fallback by default. To opt out, clear
-**System tray → Layout → Handle alerts if Plasma is unavailable** on each
-panel. [Notification settings](GUIDE.md#notifications-and-screenshots)
-cover banner placement and sound playback. Sounds use the installed
-`canberra-gtk-play` or `pw-play` and local audio assets.
+The release build now embeds the QML source and lets the installed Qt
+compile it at load time. This removes that private dependency. You can
+keep Fedora 45’s system Qt packages and use the prebuilt archive. We also
+resolved the QML type and naming warnings reported by Qt 6.12.
 
-## Upgrade from 1.0.0
+## Upgrade from 1.0.0 or 1.0.1
 
-Verify and extract the download below, then run `./install.sh` inside
-the new folder. This keeps your layout and restarts previously running
-supervised panels. Reopen Studio to use the new controls. Use
-`./install.sh --autostart` if you also want the panels to start at login.
+Verify and extract the archive into a fresh directory, then run
+`./install.sh` there as your regular user. This keeps your saved layout
+and restarts previously running supervised panels. Close and reopen
+Studio to use the new version. If you run directly from the archive,
+launch Studio from the new directory.
 
 ## Try it out
 
@@ -46,25 +28,25 @@ Put the archive and its matching checksum in the same folder. Run these
 commands there, using a fresh folder for the extracted files.
 
 ```sh
-sha256sum -c akpt-1.0.1.tar.gz.sha256
-mkdir akpt-1.0.1
-tar -xzf akpt-1.0.1.tar.gz -C akpt-1.0.1
-./akpt-1.0.1/usr/bin/akpt-manager --version
-./akpt-1.0.1/usr/bin/akpt-manager
+sha256sum -c akpt-1.0.2.tar.gz.sha256
+mkdir akpt-1.0.2
+tar -xzf akpt-1.0.2.tar.gz -C akpt-1.0.2
+./akpt-1.0.2/usr/bin/akpt-manager --version
+./akpt-1.0.2/usr/bin/akpt-manager
 ```
 
-The version check should print `AKPT 1.0.1`. In Studio, choose a free edge
+The version check should print `AKPT 1.0.2`. In Studio, choose a free edge
 and click **Apply and Start**. You can close Studio
 and leave the taskbar running. To stop it, reopen Studio and select
 **Stop Panel**.
 
 ## Install and start at login
 
-From the directory containing `akpt-1.0.1`, run these commands as your regular user.
+From the directory containing `akpt-1.0.2`, run these commands as your regular user.
 The installer needs Python 3.9 or newer and uses the prebuilt binaries.
 
 ```sh
-cd akpt-1.0.1
+cd akpt-1.0.2
 ./install.sh --autostart
 ```
 
@@ -99,12 +81,22 @@ CLI, installation scripts, systemd user unit, desktop entries, Studio icon,
 optional KWin shortcut and [license notices](../ExternalLicenses.md).
 Live thumbnails need KWin capture access and KPipeWire.
 
-Built on Nobara 44 with tests disabled in the production binaries. All
-28 tests passed in a separate build. Installation, upgrade, backup and
-removal passed in disposable homes.
+Built on Nobara 44 with Qt 6.11.2. All 28 tests passed in a separate
+build. The production archive excludes test binaries.
 
-SHA-256 for `akpt-1.0.1.tar.gz`
+## Verification
+
+The same x86-64 archive passed on Fedora 44 with Qt 6.11.3 and Fedora 45
+with Qt 6.12.1. The [isolated checks](ARCHITECTURE.md#repeatable-distribution-checks)
+covered startup, offscreen rendering of all eight example layouts,
+installation, upgrade, backup and removal. A full Plasma login session
+was outside the scope of these checks.
+
+The archive still requires the public Qt 6.11 API. It fails to start
+with the older Qt libraries in Debian 13 (6.8.2) and Ubuntu 26.04 (6.10.2).
+
+SHA-256 for `akpt-1.0.2.tar.gz`
 
 ```text
-dda58d8cc77e5c37ebbd3263185c5a7162676928e562065ad898d7042d76ee60
+b886298dfb36bbc9b600bee8f53fcdb187485329735327a75eaaa4eb845647cf
 ```

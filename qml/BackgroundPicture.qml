@@ -30,8 +30,9 @@ Loader {
         }
     }
     onLoaded: {
-        item.fillMode = Qt.binding(() => pictureLoader.sizing);
-        item.horizontalAlignment = Qt.binding(() => [Image.AlignLeft, Image.AlignHCenter, Image.AlignRight][pictureLoader.alignment % 3]);
-        item.verticalAlignment = Qt.binding(() => [Image.AlignTop, Image.AlignVCenter, Image.AlignBottom][Math.floor(pictureLoader.alignment / 3)]);
+        const image = item as Image;
+        image.fillMode = Qt.binding(() => pictureLoader.sizing);
+        image.horizontalAlignment = Qt.binding(() => [Image.AlignLeft, Image.AlignHCenter, Image.AlignRight][pictureLoader.alignment % 3]);
+        image.verticalAlignment = Qt.binding(() => [Image.AlignTop, Image.AlignVCenter, Image.AlignBottom][Math.floor(pictureLoader.alignment / 3)]);
     }
 }
