@@ -1,17 +1,19 @@
-# Another KDE Plasma Taskbar 1.0.4
+# Another KDE Plasma Taskbar 1.0.4 — System Tray Activation and Icon Consistency Fixes
+
+This maintenance release fixes issues with restoring windows from the
+system tray and keeping taskbar icons consistent. Testing Discord’s
+Flatpak installation first exposed these issues.
 
 ## System tray window activation
 
 Double-click an app icon in the tray or under **All System Tray Apps** to
-bring its window forward. AKPT now treats the double-click as one request.
-This prevents apps that toggle visibility from opening and immediately
-hiding again. Dragging an icon also interfered with click handling in the
-overflow menu. Both gestures now share the same input area.
+bring its window forward. AKPT now treats the double-click as one request,
+so apps that toggle visibility no longer open and immediately hide again.
+The drag handler in the overflow menu also no longer intercepts clicks.
 
-For Discord, double-clicking the icon and choosing **Open Discord** from
-its right-click menu both focus the existing window. If Discord is running
-in the background without a window, AKPT uses its installed desktop entry
-to reopen it. This includes the Discord Flatpak.
+AKPT now checks for an existing window when you choose a recognized
+**Open** or **Show** action from an app’s tray menu. If Discord is running
+without a window, AKPT can reopen it through its installed launcher.
 
 Built-in controls such as volume, Wi-Fi and notifications still respond
 to a single click.
