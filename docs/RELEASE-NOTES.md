@@ -1,50 +1,34 @@
-# Another KDE Plasma Taskbar 1.0.3
+# Another KDE Plasma Taskbar 1.0.4
 
-## Open the Start menu with the Windows key
+## System tray window activation
 
-When you run `./install.sh` in Plasma on Wayland, AKPT sets up the Windows
-key (**Meta**) automatically if it’s free or assigned to Plasma’s launcher.
-Press Meta to open or close the menu on the display under your pointer.
-The installer keeps custom AKPT shortcuts and unrelated Meta bindings.
+Double-click an app icon in the tray or under **All System Tray Apps** to
+bring its window forward. AKPT now treats the double-click as one request.
+This prevents apps that toggle visibility from opening and immediately
+hiding again. Dragging an icon also interfered with click handling in the
+overflow menu. Both gestures now share the same input area.
 
-- **Keep your current launcher or undo automatic setup** with
-  `./install.sh --no-start-menu-rebind`. Upgrades remember this choice.
-- **Opt back in** with `./install.sh --start-menu-rebind`.
-- **Uninstalling** releases the automatic binding and restores Plasma’s
-  previous launcher shortcut if the key is available.
+For Discord, double-clicking the icon and choosing **Open Discord** from
+its right-click menu both focus the existing window. If Discord is running
+in the background without a window, AKPT uses its installed desktop entry
+to reopen it. This includes the Discord Flatpak.
 
-## Choose a different shortcut in Panel Studio
+Built-in controls such as volume, Wi-Fi and notifications still respond
+to a single click.
 
-Select **Start menu → Layout → Set keyboard shortcut…**. Press and release
-the Windows key (**Meta**) or type a key combination, then choose **Save
-shortcut**. If another launcher catches the Windows key, choose **Use Meta**.
+## Consistent task icons
 
-Studio installs and enables the bundled KWin script for your account and
-saves the shortcut in KDE. If the key is taken, Studio shows which action
-uses it and asks before reassigning it. The shortcut toggles the menu on
-the display under your pointer.
-
-You can change the same binding in KDE under **Open menu at pointer**.
-To remove it in Studio, choose **Clear → Clear shortcut**. Saving takes
-effect immediately. Setup requires KWin and KDE’s `kwriteconfig6` utility.
-[Shortcut guide](GUIDE.md#open-the-menu-with-the-windows-key)
-
-## Fewer surprises when building from source
-
-On Fedora, Nobara, Arch, CachyOS, Debian and Ubuntu, `./install.sh` checks
-for missing development packages before starting a source build. It shows
-the package command and asks before running it. Only the package manager
-needs administrator privileges. Press Enter to decline.
-
-Run `./install.sh --build-deps` to preview the package list. The binary
-archive and reusable builds skip this step. [Source installation](INSTALL.md)
+Reopening an app from the tray could replace its themed taskbar icon with
+the artwork supplied by its window. AKPT now keeps the launcher’s themed
+icon or custom image when available. Window artwork remains a fallback
+for apps without a usable launcher icon.
 
 ## Upgrading
 
-Save your work and close Panel Studio before updating. Extract the new archive into a fresh folder and run
-`./install.sh` inside it as your regular user. Your saved layout stays
-in place and previously running supervised panels restart. Reopen Studio
-to see the new shortcut editor.
+Save your work and close Panel Studio. Verify and extract the archive
+as shown below, then run `./install.sh` from the extracted folder as your
+regular user. Your saved layout stays in place and previously running
+supervised panels restart.
 
 ## Try it out
 
@@ -52,27 +36,30 @@ Put the archive and its matching checksum in the same folder. Run these
 commands there, using a fresh folder for the extracted files.
 
 ```sh
-sha256sum -c akpt-1.0.3.tar.gz.sha256
-mkdir akpt-1.0.3
-tar -xzf akpt-1.0.3.tar.gz -C akpt-1.0.3
-./akpt-1.0.3/usr/bin/akpt-manager --version
-./akpt-1.0.3/usr/bin/akpt-manager
+sha256sum -c akpt-1.0.4.tar.gz.sha256
+mkdir akpt-1.0.4
+tar -xzf akpt-1.0.4.tar.gz -C akpt-1.0.4
+./akpt-1.0.4/usr/bin/akpt-manager --version
+./akpt-1.0.4/usr/bin/akpt-manager
 ```
 
-The version check should print `AKPT 1.0.3`. In Studio, choose a free edge
+The version check should print `AKPT 1.0.4`. In Studio, choose a free edge
 and click **Apply and Start**. You can close Studio
 and leave the taskbar running. To stop it, reopen Studio and select
 **Stop Panel**.
 
 ## Install and start at login
 
-From the directory containing `akpt-1.0.3`, run these commands as your regular user.
+From the directory containing `akpt-1.0.4`, run these commands as your regular user.
 The installer needs Python 3.9 or newer and uses the prebuilt binaries.
 
 ```sh
-cd akpt-1.0.3
+cd akpt-1.0.4
 ./install.sh --autostart
 ```
+
+To leave the Windows key with your current launcher, add
+`--no-start-menu-rebind` to the install command.
 
 To reopen Studio, choose **Another KDE Plasma Taskbar** from the launcher or run
 `~/.local/bin/akpt-manager`. The next time you sign in to KDE, the XDG
@@ -93,23 +80,16 @@ Live thumbnails need KWin capture access and KPipeWire.
 ## Verification
 
 The prebuilt x86-64 archive requires Qt 6.11 or newer and LayerShellQt 6.
-The clean Fedora 44 build passed all 30 tests. A separate production
-build produced the archive without test binaries.
 
-| Same archive tested on | System Qt | LayerShellQt | Result |
-| --- | --- | --- | --- |
-| Fedora 44 | 6.11.3 | 6.8.4 | Passed |
-| Fedora 45 | 6.12.1 | 6.8.4 | Passed |
+All 30 tests passed in the clean Fedora 44 build. The same production
+archive passed [isolated checks](ARCHITECTURE.md#repeatable-distribution-checks)
+on Fedora 44 and 45. These covered all four binaries, offscreen rendering
+of eight example layouts, installation, upgrades, backups and removal.
+The automated Discord test used a simulated launcher. The tray fix was
+also confirmed on a Plasma desktop with the Discord Flatpak.
 
-The [isolated checks](ARCHITECTURE.md#repeatable-distribution-checks)
-verified all four binaries reported `AKPT 1.0.3` and had no version-specific
-private Qt dependencies. Studio opened offscreen and the panel rendered
-all eight example layouts. Installation, upgrades, login settings, backup
-and removal passed in temporary accounts. These checks used offscreen
-rendering and did not exercise a full Plasma login or physical keyboard.
-
-SHA-256 for `akpt-1.0.3.tar.gz`
+SHA-256 for `akpt-1.0.4.tar.gz`
 
 ```text
-dfdf7549caea5307f84bc1b95d333bb8db4d9c3e72c65cacde6139a1b0bfd7e6
+31ec8d679ffc819910c832c2fad4ee0b9b576a372ed58c11f728e0eb02a8d85b
 ```

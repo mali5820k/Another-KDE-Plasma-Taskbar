@@ -252,6 +252,11 @@ If the file has moved, check any suggested location before accepting it. Use **B
 
 New panels start with 20 px tray icons and **Visible apps** at zero. Third-party tray apps go under the arrow until you choose which to show. Clipboard, brightness, sound, networking, power and notifications depend on the available desktop services.
 
+Double-click an app in the tray or under **All System Tray Apps** to bring
+its window forward. If Discord is running in the background, you can also
+right-click its icon and choose **Open Discord**. Built-in controls such
+as volume and Wi-Fi open with a single click.
+
 Drag a tray icon along the strip to reorder it. The insertion line marks the
 drop. Drop an icon on the arrow or in its popup to move it into the menu. Open the arrow and
 drag an icon back to a specific gap. You can also Shift-right-click a hidden

@@ -259,7 +259,7 @@ The script leaves installed panels, Git and GitHub untouched.
 ./packaging/check-distribution.sh --list
 ./packaging/check-distribution.sh fedora 45 --prepare
 ./packaging/check-distribution.sh fedora 45
-./packaging/check-distribution.sh fedora 45 --archive build/akpt-1.0.3.tar.gz
+./packaging/check-distribution.sh fedora 45 --archive build/akpt-1.0.4.tar.gz
 ./packaging/check-distribution.sh ubuntu 26.04 --source --cleanup
 ./packaging/check-distribution.sh debian 13 --cleanup
 ```

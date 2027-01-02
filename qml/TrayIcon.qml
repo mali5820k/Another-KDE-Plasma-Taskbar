@@ -15,6 +15,34 @@ ToolButton {
     icon.width: strip.iconSize
     icon.height: strip.iconSize
     readonly property bool system: !!modelData.system
+    // A single Activate can toggle a window. Wait for the desktop's
+    // double-click interval so a second press cannot toggle it back.
+    signal primaryAction(string gesture)
+    function primaryClick() {
+        if (system || modelData.key.startsWith("background:")) {
+            primaryAction("activate");
+            return;
+        }
+        pending.key = modelData.key;
+        pending.restart();
+    }
+    function doubleClick(event: MouseEvent) {
+        event.accepted = event.button === Qt.LeftButton && !system;
+        if (!event.accepted || !pending.running) return;
+        pending.stop();
+        if (pending.key === modelData.key) primaryAction("showWindow");
+    }
+    onVisibleChanged: if (!visible) pending.stop()
+    Timer {
+        id: pending
+        property string key
+        readonly property var hints: Qt.styleHints
+        interval: hints.mouseDoubleClickInterval
+        onTriggered: {
+            if (key === button.modelData.key && button.visible)
+                button.primaryAction("activate");
+        }
+    }
     readonly property real lightAmount: Presentation.statusBrightness(strip.options, hovered)
     IconLight {
         artworkButton: button

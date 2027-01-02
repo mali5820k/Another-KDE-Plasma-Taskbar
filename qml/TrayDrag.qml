@@ -12,6 +12,10 @@ Item {
     anchors.fill: parent
     DragHandler {
         id: handler
+        // Observe the same pointer stream as the click area. The drag
+        // source stays separate for the native cross-window transfer.
+        enabled: source.enabled
+        parent: source.parent
         target: null
         acceptedButtons: Qt.LeftButton
         cursorShape: active ? Qt.ClosedHandCursor : Qt.ArrowCursor

@@ -77,6 +77,7 @@ class MenuFixture : public QObject {
     int clicked = -1;
     QString label = "_Open";
     bool quitOnly = false;
+    QString showLabel;
   public slots:
     bool AboutToShow(int) { return false; }
     uint GetLayout(int parent, int, const QStringList&, MenuNode& node) {
@@ -86,6 +87,8 @@ class MenuFixture : public QObject {
         if (!quitOnly && parent == 0)
             child.props["children-display"] = "submenu";
         node = {parent, {}, {QVariant::fromValue(child)}};
+        if (!parent && !showLabel.isEmpty())
+            node.children.append(QVariant::fromValue(MenuNode{7, {{"label", showLabel}}, {}}));
         return 1;
     }
     void Event(int id, const QString& name, const QDBusVariant&, uint) {
@@ -442,6 +445,12 @@ int main(int argc, char** argv) {
                                 QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals |
                                     QDBusConnection::ExportAllProperties));
     CHECK(QDir(dir.path()).mkpath("applications"));
+    QFile discordEntry(dir.filePath("applications/com.discordapp.Discord.desktop"));
+    CHECK(discordEntry.open(QIODevice::WriteOnly));
+    const auto reopened = dir.filePath("discord-reopened");
+    discordEntry.write("[Desktop Entry]\nType=Application\nName=Discord\nExec=/usr/bin/touch " +
+                       reopened.toUtf8() + "\n");
+    discordEntry.close();
     QFile backgroundEntry(dir.filePath("applications/org.example.Wheel.desktop"));
     CHECK(backgroundEntry.open(QIODevice::WriteOnly));
     backgroundEntry.write("[Desktop Entry]\nType=Application\nName=Wheel\nIcon=wheel-icon\nExec=/bin/true\n");
@@ -476,6 +485,17 @@ int main(int argc, char** argv) {
     CHECK(entry.value("title") == "Fixture" && entry.value("iconName") == "clock");
     panel.activateTrayItem(entry.value("key").toString(), 12, 34);
     CHECK(waitUntil([&] { return item.activated; }, 1000));
+    item.activated = false;
+    menu.showLabel = "_Show Fixture";
+    panel.showTrayWindow(entry.value("key").toString(), 12, 34);
+    CHECK(waitUntil([&] { return menu.clicked == 7; }, 1500));
+    CHECK(!item.activated);
+    menu.clicked = -1;
+    menu.showLabel = "_Open File";
+    panel.showTrayWindow(entry.value("key").toString(), 12, 34);
+    CHECK(waitUntil([&] { return item.activated; }, 1500));
+    CHECK(menu.clicked == -1);
+    menu.showLabel.clear();
     panel.contextTrayItem(entry.value("key").toString(), 0, 0);
     auto* popup = panel.trayMenu();
     auto label = [&] { return popup->items().value(0).toMap().value("text").toString(); };
@@ -487,6 +507,24 @@ int main(int argc, char** argv) {
     CHECK(waitUntil([&] { return label() == "Updated"; }, 1500));
     popup->select(0);
     CHECK(waitUntil([&] { return menu.clicked == 2; }, 1500));
+    // A hidden Discord instance may ignore its native menu event. Both
+    // paths should use the installed launcher without invoking that event.
+    item.title = "Discord";
+    panel.refreshTrayItems();
+    CHECK(waitUntil([&] { return panel.trayItems().first().toMap()["desktopId"] == "com.discordapp.Discord.desktop"; }, 1500));
+    menu.showLabel = "_Open Discord";
+    panel.showTrayWindow(entry.value("key").toString(), 12, 34);
+    CHECK(waitUntil([&] { return QFile::exists(reopened); }, 1500));
+    CHECK(QFile::remove(reopened));
+    panel.contextTrayItem(entry.value("key").toString(), 0, 0);
+    CHECK(waitUntil([&] { return popup->items().size() == 2; }, 1500));
+    panel.selectTrayAction(1);
+    CHECK(waitUntil([&] { return QFile::exists(reopened); }, 1500));
+    CHECK(menu.clicked == 2 && popup->items().isEmpty());
+    item.title = "Fixture";
+    menu.showLabel.clear();
+    panel.refreshTrayItems();
+    CHECK(waitUntil([&] { return panel.trayItems().first().toMap()["title"] == "Fixture"; }, 1500));
     // The child exports a real D-Bus menu but ignores its Quit event.
     QProcess trayChild;
     trayChild.start(app.applicationFilePath(), {"--stubborn-tray-fixture"});

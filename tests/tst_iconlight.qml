@@ -47,6 +47,26 @@ Rectangle {
         available: 110
         tasks: []
     }
+    TrayOverflow {
+        id: overflow
+        property string received: ""
+        panel: QtObject {
+            readonly property var panelModel: ({edge:"bottom", style:{}})
+            readonly property var overflowMenu: overflow
+            readonly property var openFlyout: null
+            readonly property var contentItem: tray.parent
+            readonly property color accent: "green"
+            readonly property var trayColors: Presentation.popupColors({}, {}, accent)
+            function colorsFor(options) { return trayColors }
+            function displayFlyout(surface, point, w, h) {
+                surface.width = w
+                surface.height = h
+                surface.show()
+            }
+            function statusAction(entry, gesture) { overflow.received = entry.key + "/" + gesture }
+        }
+    }
+    SignalSpy { id: trayActions; target: tray; signalName: "action" }
     TestCase {
         name: "IconLight"
         when: windowShown
@@ -316,6 +336,36 @@ Rectangle {
             tray.status = {bluetoothAvailable:true, bluetooth:true}
             verify(off !== tray.iconFor(bluetooth))
             tray.status = ({})
+        }
+        function test_trayOverflowClicks() {
+            tray.folded = true
+            overflow.display(tray)
+            tryVerify(() => !!findChild(overflow.contentItem, "trayGrid").itemAtIndex(0))
+            const tile = findChild(overflow.contentItem, "trayGrid").itemAtIndex(0)
+            compare(tile.objectName, "overflow:sample")
+            waitForRendering(tile)
+            verify(tile.visible)
+            mouseDoubleClickSequence(tile)
+            tryCompare(overflow, "received", "sample/showWindow", 800)
+            tryCompare(overflow, "visible", false)
+            tray.folded = false
+        }
+        function test_trayClicks() {
+            const button = findChild(tray, "status:sample")
+            verify(button)
+            tray.transfer = overflow
+            trayActions.clear()
+            mouseDoubleClickSequence(button)
+            tryCompare(trayActions, "count", 1)
+            compare(trayActions.signalArguments[0][1], "showWindow")
+            wait(Qt.styleHints.mouseDoubleClickInterval + 60)
+            compare(trayActions.count, 1)
+            mouseClick(button)
+            tryCompare(trayActions, "count", 2)
+            compare(trayActions.signalArguments[1][1], "activate")
+            mouseClick(button, 5, 5, Qt.RightButton)
+            compare(trayActions.signalArguments[2][1], "context")
+            tray.transfer = null
         }
         function test_tray() {
             const button = findChild(tray, "status:sample")

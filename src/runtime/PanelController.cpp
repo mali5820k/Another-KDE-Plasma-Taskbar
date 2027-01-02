@@ -487,7 +487,11 @@ void PanelController::acceptItem(const QString& key, const QVariantMap& values, 
         }
         if (source.isEmpty() && !QIcon::hasThemeIcon(icon) && !app.isEmpty())
             icon = "application-x-executable";
+        if (app.isEmpty() && !title.isEmpty())
+            app = applications_.trayMetadata(title);
         trayCache_[key] = {{"key", key},
+                           {"desktopId", app.value("id")},
+                           {"appName", app.value("name")},
                            {"identity", id.isEmpty() ? key : id},
                            {"visibilityId", owner.isEmpty() ? (id.isEmpty() ? key : id) : owner + "/" + id},
                            {"title", title},
@@ -545,6 +549,63 @@ void PanelController::callTray(const QString& key, const QString& method, int x,
     message.setAutoStartService(false);
     message << x << y;
     QDBusConnection::sessionBus().asyncCall(message, 1000);
+}
+
+static QStringList trayNames(const QVariantMap& item) {
+    return {item.value("appName").toString(), item.value("title").toString(), item.value("identity").toString()};
+}
+
+bool PanelController::openTrayApplication(const QVariantMap& item) {
+    const auto desktop = item.value("desktopId").toString();
+    if (preview_ || desktop.isEmpty())
+        return false;
+    if (tasks_.activateApplication(desktop))
+        return true;
+    // Discord can remain in the tray without a KWin window. Its installed
+    // single-instance launcher can reopen it even when the tray event fails.
+    // Avoid launching arbitrary apps that could create duplicate instances.
+    return (desktop == "com.discordapp.Discord.desktop" || desktop == "discord.desktop") &&
+           applications_.launch(desktop);
+}
+
+void PanelController::selectTrayAction(int index) {
+    const auto item = trayCache_.value(menuKey_);
+    if (index >= 0 && !trayMenu_.canGoBack() && index == trayMenu_.showIndex(trayNames(item)) &&
+        openTrayApplication(item)) {
+        trayMenu_.clear();
+        emit trayMenu_.dismissed();
+        return;
+    }
+    trayMenu_.select(index);
+}
+
+void PanelController::showTrayWindow(const QString& key, int x, int y) {
+    const auto item = trayCache_.value(key);
+    if (item.isEmpty() || openTrayApplication(item))
+        return;
+
+    // Some indicators only expose a show command through their D-Bus
+    // menu. Query it separately so the right-click menu stays untouched.
+    const auto path = item.value("menu").toString();
+    const auto owner = traySenders_.value(key);
+    if (!owner.startsWith(':') || path.isEmpty() || path == "/NO_DBUSMENU") {
+        activateTrayItem(key, x, y);
+        return;
+    }
+    auto* menu = new TrayMenu(this);
+    auto resolve = [this, menu, key, owner, item, x, y] {
+        menu->deleteLater();
+        if (traySenders_.value(key) != owner || !trayCache_.contains(key))
+            return;
+        const auto index = menu->showIndex(trayNames(item));
+        if (index >= 0)
+            menu->select(index);
+        else
+            activateTrayItem(key, x, y);
+    };
+    connect(menu, &TrayMenu::ready, this, resolve);
+    connect(menu, &TrayMenu::failed, this, resolve);
+    menu->open(owner, path);
 }
 
 void PanelController::secondaryActivateTrayItem(const QString& key, int x, int y) {

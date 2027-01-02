@@ -32,6 +32,7 @@ class TaskAdapter final : public QObject {
     void moveTask(const QString& source, const QString& destination);
     bool hasDockedWindow(const QRect& screen, const QRect& workArea) const;
     bool hasWindowIntersecting(const QRect&) const;
+    bool activateApplication(const QString& desktopId);
     void activateStudio(uint pid);
     Q_INVOKABLE void activate(int row);
     Q_INVOKABLE void newInstance(int row);

@@ -2,6 +2,7 @@
 #include "runtime/TaskAdapter.hpp"
 #include "runtime/AppImage.hpp"
 #include "runtime/WindowIcon.hpp"
+#include "runtime/IconTheme.hpp"
 #include <QStandardPaths>
 #include <QTemporaryFile>
 #include "runtime/ApplicationCatalog.hpp"
@@ -545,12 +546,9 @@ QVariantList TaskAdapter::tasks() const {
             if (!window->bundle.isEmpty() && meta.isEmpty()) {
                 group["bundlePid"] = window->pid;
                 group["iconName"] = window->bundle.value("icon", "");
-            } else if (meta.value("editable").toBool() && !meta.value("iconName").toString().isEmpty())
-                group["iconName"] = meta.value("iconName");
-            else if (window->artwork)
-                group["iconName"] = window->artwork->fileName();
-            else if (!window->icon.isEmpty() && !QIcon::fromTheme(window->icon).isNull())
-                group["iconName"] = window->icon;
+            }
+            group["windowArtwork"] = window->artwork ? window->artwork->fileName() : QString{};
+            group["windowIcon"] = window->icon;
         }
         if (state & Attention)
             group["attention"] = true;
@@ -575,19 +573,17 @@ QVariantList TaskAdapter::tasks() const {
             append(pending_.value(key).id, temporaryRow--, nullptr);
     for (auto& value : out) {
         auto item = value.toMap();
-        const auto icon = item.value("iconName").toString();
-        const QFileInfo file(icon);
-        if (file.isAbsolute() && file.isFile()) {
+        const auto icon = akpt::runtime::taskIcon(item.value("iconName").toString(), item.value("appId").toString(),
+                                                  item.take("windowArtwork").toString(), item.take("windowIcon").toString());
+        if (QFileInfo(icon).isAbsolute()) {
             item["iconSource"] = QUrl::fromLocalFile(icon).toString();
             item["iconName"] = QString{};
-        } else if (QIcon::fromTheme(icon).isNull()) {
-            const auto app = item.value("appId").toString();
-            item["iconName"] = QIcon::fromTheme(app).isNull() ? QString{} : app;
+        } else {
+            item["iconName"] = icon;
+            if (!icon.isEmpty() && !icon.contains('/'))
+                item["iconSource"] = QStringLiteral("image://akpt-task/") + QString::number(iconRevision_) +
+                                     "/" + QString::fromLatin1(QUrl::toPercentEncoding(icon));
         }
-        const auto name = item.value("iconName").toString();
-        if (!name.isEmpty() && !name.contains('/'))
-            item["iconSource"] = QStringLiteral("image://akpt-task/") + QString::number(iconRevision_) +
-                                 "/" + QString::fromLatin1(QUrl::toPercentEncoding(name));
         value = item;
     }
     if (!sessionOrder_.isEmpty()) {
@@ -679,6 +675,24 @@ void TaskAdapter::newInstance(int row) {
     if (!app.isEmpty())
         catalog_->launch(catalog_->taskMetadata(app).value("id").toString());
 }
+bool TaskAdapter::activateApplication(const QString& desktopId) {
+    // The matching window may be on a different output from the tray.
+    const auto target = normalized(desktopId);
+    int match = -1;
+    for (const auto& [row, window] : backend_->windows) {
+        if (!window.ready || (window.state & SkipTaskbar) || window.app.isEmpty())
+            continue;
+        if (identity(window.app) != target)
+            continue;
+        if (match < 0 || (window.state & Active))
+            match = row;
+    }
+    if (match < 0)
+        return false;
+    activate(match);
+    return true;
+}
+
 void TaskAdapter::activateStudio(uint pid) {
     // The editor may be on another output or grouped with a second Studio.
     if (!pid)

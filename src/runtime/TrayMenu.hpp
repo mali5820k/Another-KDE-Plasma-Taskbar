@@ -11,6 +11,7 @@ class TrayMenu final : public QObject {
     Q_PROPERTY(bool canGoBack READ canGoBack NOTIFY changed)
 public:
     explicit TrayMenu(QObject* parent = nullptr);
+    int showIndex(const QStringList& names) const;
     void open(const QString& service, const QString& path);
     QVariantList items() const { return items_; }
     bool canGoBack() const { return parents_.size() > 1; }

@@ -180,6 +180,7 @@ PanelFlyout {
                     overflow.invoke(modelData, gesture, mapToGlobal(0, 0));
                 }
                 onClicked: invoke("activate")
+                onPrimaryAction: gesture => invoke(gesture)
                 Accessible.description: "Enter to open, Space to show in tray"
                 Keys.onReturnPressed: invoke("activate")
                 Keys.onSpacePressed: promote()
@@ -190,20 +191,21 @@ PanelFlyout {
                     id: tilePointer
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                    TrayDrag {
+                        host: overflow
+                        stripItem: tile.strip
+                        entry: tile.modelData
+                        fromPanel: false
+                    }
+                    onDoubleClicked: mouse => tile.doubleClick(mouse)
                     onClicked: mouse => {
                         if (mouse.button === Qt.LeftButton)
-                            tile.invoke("activate");
+                            tile.primaryClick();
                         else if (mouse.button === Qt.RightButton && (mouse.modifiers & Qt.ShiftModifier))
                             tile.promote();
                         else
                             tile.invoke(mouse.button === Qt.MiddleButton ? "secondary" : "context");
                     }
-                }
-                TrayDrag {
-                    host: overflow
-                    stripItem: tile.strip
-                    entry: tile.modelData
-                    fromPanel: false
                 }
             }
         }

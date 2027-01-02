@@ -175,18 +175,27 @@ Grid {
                 if (!strip.editing)
                     strip.action(modelData, gesture, mapToGlobal(0, 0), mapToItem(strip, 0, 0), delta);
             }
-            TrayDrag {
-                enabled: !strip.editing && !!strip.transfer
-                host: strip.transfer
-                stripItem: strip
-                entry: button.modelData
-                fromPanel: true
-            }
             onClicked: send("activate")
+            onPrimaryAction: gesture => send(gesture)
             MouseArea {
                 anchors.fill: parent
                 acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-                onClicked: mouse => button.send(mouse.button === Qt.LeftButton ? "activate" : mouse.button === Qt.MiddleButton ? "secondary" : button.system || (mouse.modifiers & Qt.ShiftModifier) ? "collapse" : "context")
+                TrayDrag {
+                    enabled: !strip.editing && !!strip.transfer
+                    host: strip.transfer
+                    stripItem: strip
+                    entry: button.modelData
+                    fromPanel: true
+                }
+                onDoubleClicked: mouse => button.doubleClick(mouse)
+                onClicked: mouse => {
+                    if (mouse.button === Qt.LeftButton)
+                        button.primaryClick();
+                    else if (mouse.button === Qt.MiddleButton)
+                        button.send("secondary");
+                    else
+                        button.send(button.system || (mouse.modifiers & Qt.ShiftModifier) ? "collapse" : "context");
+                }
                 onWheel: wheel => button.send("scroll", wheel.angleDelta.y)
             }
         }

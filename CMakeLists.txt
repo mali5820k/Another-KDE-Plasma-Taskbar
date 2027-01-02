@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(AKPT VERSION 1.0.3 LANGUAGES CXX)
+project(AKPT VERSION 1.0.4 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -257,6 +257,7 @@ if(AKPT_BUILD_GUI)
           add_executable(akpt-preview-client tests/preview_client.cpp)
           target_link_libraries(akpt-preview-client PRIVATE Qt6::Quick)
           add_executable(akpt-panel-icon-tests tests/test_panel_icons.cpp)
+          target_include_directories(akpt-panel-icon-tests PRIVATE src)
           target_link_libraries(akpt-panel-icon-tests PRIVATE Qt6::Gui)
           add_test(NAME akpt.panel.icons COMMAND akpt-panel-icon-tests
             $<TARGET_FILE:akpt-panel> ${PROJECT_SOURCE_DIR}/tests/runtime-layout.json)

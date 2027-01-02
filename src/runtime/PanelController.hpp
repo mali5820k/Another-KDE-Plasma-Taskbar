@@ -126,6 +126,8 @@ class PanelController final : public QObject {
         return widgets_.invoke(id, action, argument);
     }
     void activateTrayItem(const QString& key, int x, int y);
+    void selectTrayAction(int index);
+    void showTrayWindow(const QString& key, int x, int y);
     void secondaryActivateTrayItem(const QString& key, int x, int y);
     void contextTrayItem(const QString& key, int x, int y);
     void scrollTrayItem(const QString& key, int delta, const QString& orientation);
@@ -204,5 +206,6 @@ class PanelController final : public QObject {
     void setConcealed(bool concealed);
     void updateDocking(bool configuring = false);
     void evaluateDodge();
+    bool openTrayApplication(const QVariantMap& item);
     void callTray(const QString& key, const QString& method, int x, int y);
 };

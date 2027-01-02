@@ -378,7 +378,7 @@ Window {
                 onClicked: panelWindow.panelController.trayMenu.back()
             }
             Keys.onLeftPressed: panelWindow.panelController.trayMenu.back()
-            Keys.onReturnPressed: panelWindow.panelController.trayMenu.select(currentIndex)
+            Keys.onReturnPressed: panelWindow.panelController.selectTrayAction(currentIndex)
             delegate: ActionRow {
                 rowColors: trayPopup.colors
                 id: trayAction
@@ -396,7 +396,7 @@ Window {
                     width: parent.width
                     visible: trayAction.modelData.separator
                 }
-                onClicked: panelWindow.panelController.trayMenu.select(index)
+                onClicked: panelWindow.panelController.selectTrayAction(index)
             }
             ScrollBar.vertical: ScrollBar {}
         }
@@ -781,6 +781,10 @@ Window {
         }
         if (gesture === "context" && entry.key.startsWith("background:")) {
             backgroundMenu.display(entry, anchor, options, inMenu);
+            return;
+        }
+        if (gesture === "showWindow") {
+            panelWindow.panelController.showTrayWindow(entry.key, globalPoint.x, globalPoint.y);
             return;
         }
         if (gesture === "context" || (entry.isMenu && gesture === "activate")) {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-#include <QCoreApplication>
+#include "runtime/IconTheme.hpp"
+#include <QGuiApplication>
 #include <QDir>
 #include <QFile>
 #include <QImage>
@@ -7,7 +8,7 @@
 #include <QTemporaryDir>
 
 int main(int argc, char** argv) {
-    QCoreApplication app(argc, argv);
+    QGuiApplication app(argc, argv);
     QTemporaryDir home;
     const auto root = home.path();
     if (!home.isValid() || !QDir().mkpath(root + "/applications") ||
@@ -36,6 +37,19 @@ int main(int argc, char** argv) {
                                            (i ? path.toUtf8() : QByteArray("fixture")) + "\n"))
             return 3;
     }
+    // Simulate reopening a themed launcher with different window artwork.
+    QIcon::setThemeSearchPaths({root + "/icons"});
+    QIcon::setThemeName("breeze");
+    const auto artwork = root + "/file icon.png";
+    using akpt::runtime::taskIcon;
+    if (taskIcon("fixture", "app", {}, {}) != "fixture" ||
+        taskIcon("fixture", "app", artwork, {}) != "fixture" ||
+        taskIcon("fixture", "app", {}, "other") != "fixture" ||
+        taskIcon(artwork, "fixture", {}, {}) != artwork ||
+        taskIcon("missing", "fixture", artwork, {}) != "fixture" ||
+        taskIcon("missing", "unknown", artwork, {}) != artwork ||
+        taskIcon({}, "unknown", {}, "fixture") != "fixture")
+        return 10;
     // The pixmaps fallback must preserve light artwork in the item template.
     QImage light(64, 64, QImage::Format_RGB32);
     light.fill(QColor("#f9f8f7"));

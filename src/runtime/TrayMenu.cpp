@@ -44,6 +44,7 @@ QVariantList menuItems(const QDBusMessage& reply, int parent) {
             (verb == "quit" || verb == "exit" || verb == "close" || p.value("icon-name") == "application-exit");
         result.append(QVariantMap{{"id", child.id},
                                   {"quit", quit},
+                                  {"toggle", !p.value("toggle-type").toString().isEmpty()},
                                   {"text", label},
                                   {"submenu", submenu},
                                   {"icon", p.value("icon-name").toString()},
@@ -126,6 +127,26 @@ void TrayMenu::load(bool announce) {
         emit ready();
     });
 }
+int TrayMenu::showIndex(const QStringList& names) const {
+    // D-Bus menus have no standard "show window" role. Never assume
+    // the first action is safe, or match partial labels like "Open File".
+    QStringList labels{"show", "open", "restore", "show window", "open window"};
+    for (const auto& name : names) {
+        const auto app = name.trimmed().toCaseFolded();
+        if (!app.isEmpty())
+            labels << "show " + app << "open " + app << "restore " + app;
+    }
+    for (int i = 0; i < items_.size(); ++i) {
+        const auto item = items_.at(i).toMap();
+        if (item.value("enabled").toBool() && !item.value("submenu").toBool() &&
+            !item.value("separator").toBool() && !item.value("toggle").toBool() &&
+            !item.value("quit").toBool() &&
+            labels.contains(item.value("text").toString().trimmed().remove('&').toCaseFolded()))
+            return i;
+    }
+    return -1;
+}
+
 void TrayMenu::select(int index) {
     const auto item = items_.value(index).toMap();
     if (!item.value("enabled").toBool() || item.value("separator").toBool())
