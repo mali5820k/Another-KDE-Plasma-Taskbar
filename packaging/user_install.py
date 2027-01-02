@@ -104,8 +104,25 @@ def installation_files(prefix):
     return {key: (prefix / key).read_bytes() for key in files if key not in ("login", "login-template", "unit")}
 
 
-def build_requirements(releases=(Path("/etc/os-release"), Path("/usr/lib/os-release"))):
-    # os-release is data. Never source it or execute the suggested commands.
+# Only these fixed package names and commands may reach sudo. Distribution
+# metadata selects a family and never supplies arguments to a privileged tool.
+PACKAGES = {
+    "fedora": "gcc-c++ cmake make qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland-devel "
+              "layer-shell-qt-devel wayland-devel wayland-protocols-devel",
+    "debian": "build-essential cmake qt6-base-dev qt6-declarative-dev qt6-wayland-dev "
+              "liblayershellqtinterface-dev libwayland-dev libwayland-bin wayland-protocols "
+              "qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs "
+              "qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtquick-window "
+              "qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript",
+    "arch": "base-devel cmake qt6-base qt6-declarative layer-shell-qt wayland wayland-protocols",
+}
+INSTALL = {"fedora": ["dnf", "install"], "debian": ["apt", "install"], "arch": ["pacman", "-S", "--needed"]}
+QUERY = {"fedora": ["rpm", "-q", "--quiet"], "debian": ["dpkg-query", "-W", "-f=${db:Status-Status}"],
+         "arch": ["pacman", "-Q"]}
+RELEASES = (Path("/etc/os-release"), Path("/usr/lib/os-release"))
+
+
+def distribution(releases=RELEASES):
     info = {}
     for path in releases:
         try:
@@ -117,25 +134,66 @@ def build_requirements(releases=(Path("/etc/os-release"), Path("/usr/lib/os-rele
             if key in ("ID", "ID_LIKE"):
                 info[key] = value.strip().strip("\"'").lower()
         break
-    families = {
-        "fedora": "dnf install gcc-c++ cmake make qt6-qtbase-devel qt6-qtdeclarative-devel "
-                  "qt6-qtwayland-devel layer-shell-qt-devel wayland-devel wayland-protocols-devel",
-        "debian": "apt install build-essential cmake qt6-base-dev qt6-declarative-dev "
-                  "qt6-wayland-dev liblayershellqtinterface-dev libwayland-dev libwayland-bin wayland-protocols",
-        "arch": "pacman -S --needed base-devel cmake qt6-base qt6-declarative layer-shell-qt "
-                "wayland wayland-protocols",
-        "nixos": "Nix development shell inputs: gcc cmake gnumake qt6.qtbase qt6.qtdeclarative "
-                 "qt6.qtwayland kdePackages.layer-shell-qt wayland wayland-protocols",
-    }
     aliases = {"nobara": "fedora", "ubuntu": "debian", "cachyos": "arch"}
+    name = info.get("ID", "")
+    for distro in [name, *info.get("ID_LIKE", "").split()]:
+        family = aliases.get(distro, distro)
+        if family in PACKAGES or family == "nixos":
+            return name or distro, family
+    return name, None
+
+
+def build_requirements(releases=RELEASES):
+    name, family = distribution(releases)
     message = ("Source builds need CMake 3.22+, a C++23 compiler, Make or Ninja, Qt 6.8+ "
                "(Core, Gui, Quick, QML, D-Bus, Network), LayerShellQt 6 development files, "
                "Wayland client headers, wayland-scanner and wayland-protocols.")
-    for distro in [info.get("ID", ""), *info.get("ID_LIKE", "").split()]:
-        packages = families.get(aliases.get(distro, distro))
-        if packages:
-            return message + f"\nSuggested packages for {info.get('ID') or distro} (check your release):\n  {packages}"
+    if family == "nixos":
+        return message + ("\nNix development shell inputs: gcc cmake gnumake qt6.qtbase qt6.qtdeclarative "
+                          "qt6.qtwayland kdePackages.layer-shell-qt wayland wayland-protocols")
+    if family in PACKAGES:
+        return message + f"\nSuggested packages for {name} (check your release):\n  {' '.join(INSTALL[family])} {PACKAGES[family]}"
     return message
+
+
+def missing_packages(family):
+    missing = []
+    for package in PACKAGES[family].split():
+        result = subprocess.run([*QUERY[family], package], capture_output=True, text=True)
+        if result.returncode not in (0, 1):
+            raise SystemExit(f"Could not check {package}: {result.stderr.strip()}")
+        # dpkg can retain a record after the package itself is removed.
+        if result.returncode or (family == "debian" and result.stdout.strip() != "installed"):
+            missing.append(package)
+    return missing
+
+
+def check_build_dependencies():
+    name, family = distribution()
+    if family not in PACKAGES:
+        print(build_requirements(), flush=True)
+        return
+    print(f"Checking source build packages for {name}…", flush=True)
+    missing = missing_packages(family)
+    if not missing:
+        return
+
+    command = ["sudo", *INSTALL[family], *missing]
+    print("Missing packages:", ", ".join(missing))
+    print("  " + " ".join(command), flush=True)
+    if not sys.stdin.isatty() or not all(shutil.which(tool) for tool in ("sudo", command[1])):
+        sys.exit("Install the missing packages manually, then rerun ./install.sh. "
+                 "For a custom SDK, use --skip-dependency-check.")
+    try:
+        answer = input("Install these packages and continue building AKPT? [y/N] ")
+    except (EOFError, KeyboardInterrupt):
+        answer = ""
+    if answer.strip().lower() not in ("y", "yes"):
+        sys.exit("Installation cancelled before building. For a custom SDK, use --skip-dependency-check.")
+    subprocess.run(command, check=True)
+    remaining = missing_packages(family)
+    if remaining:
+        sys.exit("Build stopped. Still missing: " + ", ".join(remaining))
 
 
 def completed_build():
@@ -192,9 +250,9 @@ def stage_files(args):
         print(f"Using existing AKPT build: {build}", flush=True)
     else:
         build = root / "build/user-install"
-        print("Building AKPT from source.", build_requirements(),
-              "To skip compilation, run install.sh from the extracted binary archive.",
-              sep="\n", flush=True)
+        if not args.skip_dependency_check:
+            check_build_dependencies()
+        print("Building AKPT from source.", flush=True)
         subprocess.run(["cmake", "-S", root, "-B", build, "-DCMAKE_BUILD_TYPE=Release",
                         "-DAKPT_REQUIRE_GUI=ON", "-DAKPT_REQUIRE_PANEL=ON", "-DAKPT_BUILD_TESTS=OFF",
                         "-DCMAKE_INSTALL_BINDIR=bin", "-DCMAKE_INSTALL_DATADIR=share"], check=True)
@@ -388,6 +446,35 @@ def upgrade(changes, owned):
         resume_panels(ids, managed)
 
 
+def configure_start_menu(choice, removing=False):
+    """Remember an explicit opt-out and undo only installer-managed shortcuts."""
+    record = config / "akpt/installer-meta"
+    disabled = config / "akpt/no-start-menu-rebind"
+    if not removing:
+        if choice is False:
+            replace(disabled, b"", 0o600)
+        elif choice is True:
+            disabled.unlink(missing_ok=True)
+    restore = removing or disabled.exists()
+    if restore != record.exists():
+        return
+    if not os.getenv("WAYLAND_DISPLAY") or os.getenv("QT_QPA_PLATFORM") in ("offscreen", "minimal"):
+        if restore:
+            sys.exit("Run this command in your Plasma session to restore the previous Windows key shortcut.")
+        print("No Wayland session. Set the Windows key later in Panel Studio.")
+        return
+    manager = files["bin/akpt-manager"]
+    try:
+        subprocess.run([manager, "--restore-meta" if restore else "--install-meta"], check=True, timeout=35)
+    except (OSError, subprocess.SubprocessError) as error:
+        if restore:
+            sys.exit(f"Could not restore the Windows key. Retry in Plasma before removing AKPT. {error}")
+        print("Automatic Windows key setup skipped. Use Start menu → Layout in Panel Studio.", file=sys.stderr)
+        return
+    print("Released the installer’s Windows key binding." if restore else
+          "Windows key opens the AKPT Start menu. Undo with ./install.sh --no-start-menu-rebind.")
+
+
 def install(args, owned):
     sources = stage_files(args)
     sources["unit"] = (root / "packaging/akpt.service").read_bytes()
@@ -420,6 +507,7 @@ def install(args, owned):
         print("For the akpt-manager command, put ~/.local/bin first on PATH.")
     print("You can also open Another KDE Plasma Taskbar from the application launcher.")
     print("Login startup:", "enabled" if "login" in sources else "disabled")
+    configure_start_menu(args.start_menu_rebind)
     # Only an explicit opt-in opens Studio now. The login entry always
     # restores saved panels without opening an editor or applying a draft.
     if args.autostart:
@@ -440,6 +528,11 @@ def install(args, owned):
 
 
 def uninstall(args, owned):
+    if (config / "akpt/installer-meta").exists():
+        manager = files["bin/akpt-manager"]
+        if manager.is_symlink() or not manager.is_file() or digest(manager) != owned.get("bin/akpt-manager"):
+            sys.exit("Restore the installed manager before removing the automatic Windows key binding.")
+        configure_start_menu(None, removing=True)
     unit = files["unit"]
     managed = ("unit" in owned and unit.is_file() and not unit.is_symlink()
                and digest(unit) == owned["unit"] and systemd_available())
@@ -482,11 +575,15 @@ def main():
     if installing:
         parser.add_argument("--autostart", action=argparse.BooleanOptionalAction, default=None,
                             help="open Studio now and start only saved taskbars at KDE login (default: keep current choice)")
+        parser.add_argument("--start-menu-rebind", action=argparse.BooleanOptionalAction, default=None,
+                            help="assign Meta to AKPT by default, or use --no-start-menu-rebind to undo and opt out")
         selection = parser.add_mutually_exclusive_group()
         selection.add_argument("--build-dir", type=Path, help="choose a completed CMake build explicitly")
         if (root / "CMakeLists.txt").exists():
             selection.add_argument("--from-source", action="store_true",
                                    help="build in build/user-install instead of detecting a completed build")
+            parser.add_argument("--skip-dependency-check", action="store_true",
+                                help="use a custom toolchain without checking distribution packages")
             parser.add_argument("--build-deps", action="store_true",
                                 help="show source build requirements and exit")
     else:

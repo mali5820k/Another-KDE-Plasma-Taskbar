@@ -19,6 +19,7 @@ InspectorOptions {
     InspectorOptions {
         visible: page.inspector.selectedElement?.type === "menu" && !page.inspector.workspace.menuScope && !page.inspector.workspace.path
         Layout.fillWidth: true
+        LauncherShortcutEditor { shortcut: page.inspector.backend.launcherShortcut }
         Label { text: "Start button icon"; font.bold: true }
         InspectorControls.Input {
             visible: ["text", "icon", "image"].includes(page.inspector.selectedNode.type)

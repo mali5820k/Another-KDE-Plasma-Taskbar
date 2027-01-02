@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "core/Version.hpp"
 #include "manager/ManagerBridge.hpp"
+#include "manager/LauncherShortcut.hpp"
 #include "runtime/ApplicationCatalog.hpp"
 #include <QGuiApplication>
 #include <QFileInfo>
@@ -49,6 +50,12 @@ signals:
 int main(int argc, char** argv) {
     if (akpt::printVersionIfRequested(argc, argv))
         return 0;
+    // Installer requests must bypass Studio's single-instance handling,
+    // including when an older editor is still running.
+    if (argc == 2 && (QByteArray(argv[1]) == "--install-meta" || QByteArray(argv[1]) == "--restore-meta")) {
+        QCoreApplication app(argc, argv);
+        return LauncherShortcut::runInstaller(app.arguments().last() == "--restore-meta");
+    }
     const auto previousStyle = qgetenv("QT_QUICK_CONTROLS_STYLE");
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
     const bool localStartup = akpt::runtime::prepareDesktopIdentity(QStringLiteral("org.akpt.Manager"));

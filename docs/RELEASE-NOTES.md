@@ -1,26 +1,50 @@
-# Another KDE Plasma Taskbar 1.0.2
+# Another KDE Plasma Taskbar 1.0.3
 
-## Fedora 45 startup fix
+## Open the Start menu with the Windows key
 
-Panel Studio could fail before opening on Fedora 45 with Qt 6.12. The
-terminal showed `Qt_6.11_PRIVATE_API` missing from `libQt6Qml.so.6`.
+When you run `./install.sh` in Plasma on Wayland, AKPT sets up the Windows
+key (**Meta**) automatically if it’s free or assigned to Plasma’s launcher.
+Press Meta to open or close the menu on the display under your pointer.
+The installer keeps custom AKPT shortcuts and unrelated Meta bindings.
 
-The 1.0.1 archive contained QML compiled ahead of time with Qt 6.11.
-That generated code depended on private Qt interfaces tied to the build
-machine’s Qt version. Fedora 45’s Qt 6.12 did not provide those symbols.
+- **Keep your current launcher or undo automatic setup** with
+  `./install.sh --no-start-menu-rebind`. Upgrades remember this choice.
+- **Opt back in** with `./install.sh --start-menu-rebind`.
+- **Uninstalling** releases the automatic binding and restores Plasma’s
+  previous launcher shortcut if the key is available.
 
-The release build now embeds the QML source and lets the installed Qt
-compile it at load time. This removes that private dependency. You can
-keep Fedora 45’s system Qt packages and use the prebuilt archive. We also
-resolved the QML type and naming warnings reported by Qt 6.12.
+## Choose a different shortcut in Panel Studio
 
-## Upgrade from 1.0.0 or 1.0.1
+Select **Start menu → Layout → Set keyboard shortcut…**. Press and release
+the Windows key (**Meta**) or type a key combination, then choose **Save
+shortcut**. If another launcher catches the Windows key, choose **Use Meta**.
 
-Verify and extract the archive into a fresh directory, then run
-`./install.sh` there as your regular user. This keeps your saved layout
-and restarts previously running supervised panels. Close and reopen
-Studio to use the new version. If you run directly from the archive,
-launch Studio from the new directory.
+Studio installs and enables the bundled KWin script for your account and
+saves the shortcut in KDE. If the key is taken, Studio shows which action
+uses it and asks before reassigning it. The shortcut toggles the menu on
+the display under your pointer.
+
+You can change the same binding in KDE under **Open menu at pointer**.
+To remove it in Studio, choose **Clear → Clear shortcut**. Saving takes
+effect immediately. Setup requires KWin and KDE’s `kwriteconfig6` utility.
+[Shortcut guide](GUIDE.md#open-the-menu-with-the-windows-key)
+
+## Fewer surprises when building from source
+
+On Fedora, Nobara, Arch, CachyOS, Debian and Ubuntu, `./install.sh` checks
+for missing development packages before starting a source build. It shows
+the package command and asks before running it. Only the package manager
+needs administrator privileges. Press Enter to decline.
+
+Run `./install.sh --build-deps` to preview the package list. The binary
+archive and reusable builds skip this step. [Source installation](INSTALL.md)
+
+## Upgrading
+
+Save your work and close Panel Studio before updating. Extract the new archive into a fresh folder and run
+`./install.sh` inside it as your regular user. Your saved layout stays
+in place and previously running supervised panels restart. Reopen Studio
+to see the new shortcut editor.
 
 ## Try it out
 
@@ -28,25 +52,25 @@ Put the archive and its matching checksum in the same folder. Run these
 commands there, using a fresh folder for the extracted files.
 
 ```sh
-sha256sum -c akpt-1.0.2.tar.gz.sha256
-mkdir akpt-1.0.2
-tar -xzf akpt-1.0.2.tar.gz -C akpt-1.0.2
-./akpt-1.0.2/usr/bin/akpt-manager --version
-./akpt-1.0.2/usr/bin/akpt-manager
+sha256sum -c akpt-1.0.3.tar.gz.sha256
+mkdir akpt-1.0.3
+tar -xzf akpt-1.0.3.tar.gz -C akpt-1.0.3
+./akpt-1.0.3/usr/bin/akpt-manager --version
+./akpt-1.0.3/usr/bin/akpt-manager
 ```
 
-The version check should print `AKPT 1.0.2`. In Studio, choose a free edge
+The version check should print `AKPT 1.0.3`. In Studio, choose a free edge
 and click **Apply and Start**. You can close Studio
 and leave the taskbar running. To stop it, reopen Studio and select
 **Stop Panel**.
 
 ## Install and start at login
 
-From the directory containing `akpt-1.0.2`, run these commands as your regular user.
+From the directory containing `akpt-1.0.3`, run these commands as your regular user.
 The installer needs Python 3.9 or newer and uses the prebuilt binaries.
 
 ```sh
-cd akpt-1.0.2
+cd akpt-1.0.3
 ./install.sh --autostart
 ```
 
@@ -56,22 +80,7 @@ login entry starts your saved panels with Studio closed. Change this under
 **Desktop → Displays → Start saved panels at login**. Run `./uninstall.sh`
 from the same folder to remove the installation and keep your settings.
 
-## Automatic crash recovery
-
-If a taskbar crashes, `akpt-service` restarts it after two seconds. Other
-panels keep running. **Stop Panel** closes a panel deliberately, so it
-stays closed for the current session. **Apply and Start** or signing in
-again with login startup enabled starts all saved panels. After five failures in 30 seconds, retries stop for that
-panel. You can restart it from Studio.
-
-The installer adds one systemd user service for all panels. If the
-supervisor itself crashes, systemd restarts it after two seconds and the
-supervisor restores the panels that were running. Check its status with
-`systemctl --user status akpt.service` while a panel is open.
-
-Running directly from the archive or without a systemd user manager still
-gives you panel recovery. In those cases, if the supervisor itself exits,
-use Studio to [start the panels again](INSTALL.md#crash-recovery).
+For startup and crash recovery details, see the [installation guide](INSTALL.md#crash-recovery).
 
 ## Package details
 
@@ -81,22 +90,26 @@ CLI, installation scripts, systemd user unit, desktop entries, Studio icon,
 optional KWin shortcut and [license notices](../ExternalLicenses.md).
 Live thumbnails need KWin capture access and KPipeWire.
 
-Built on Nobara 44 with Qt 6.11.2. All 28 tests passed in a separate
-build. The production archive excludes test binaries.
-
 ## Verification
 
-The same x86-64 archive passed on Fedora 44 with Qt 6.11.3 and Fedora 45
-with Qt 6.12.1. The [isolated checks](ARCHITECTURE.md#repeatable-distribution-checks)
-covered startup, offscreen rendering of all eight example layouts,
-installation, upgrade, backup and removal. A full Plasma login session
-was outside the scope of these checks.
+The prebuilt x86-64 archive requires Qt 6.11 or newer and LayerShellQt 6.
+The clean Fedora 44 build passed all 30 tests. A separate production
+build produced the archive without test binaries.
 
-The archive still requires the public Qt 6.11 API. It fails to start
-with the older Qt libraries in Debian 13 (6.8.2) and Ubuntu 26.04 (6.10.2).
+| Same archive tested on | System Qt | LayerShellQt | Result |
+| --- | --- | --- | --- |
+| Fedora 44 | 6.11.3 | 6.8.4 | Passed |
+| Fedora 45 | 6.12.1 | 6.8.4 | Passed |
 
-SHA-256 for `akpt-1.0.2.tar.gz`
+The [isolated checks](ARCHITECTURE.md#repeatable-distribution-checks)
+verified all four binaries reported `AKPT 1.0.3` and had no version-specific
+private Qt dependencies. Studio opened offscreen and the panel rendered
+all eight example layouts. Installation, upgrades, login settings, backup
+and removal passed in temporary accounts. These checks used offscreen
+rendering and did not exercise a full Plasma login or physical keyboard.
+
+SHA-256 for `akpt-1.0.3.tar.gz`
 
 ```text
-b886298dfb36bbc9b600bee8f53fcdb187485329735327a75eaaa4eb845647cf
+dfdf7549caea5307f84bc1b95d333bb8db4d9c3e72c65cacde6139a1b0bfd7e6
 ```

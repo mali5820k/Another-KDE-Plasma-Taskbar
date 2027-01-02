@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(AKPT VERSION 1.0.2 LANGUAGES CXX)
+project(AKPT VERSION 1.0.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -46,12 +46,22 @@ if(AKPT_BUILD_GUI)
     qt_standard_project_setup(REQUIRES 6.8)
     add_library(akpt_layout STATIC src/runtime/ActionSequence.cpp src/runtime/WidgetPackage.cpp src/config/LayoutFile.cpp src/runtime/WidgetStore.cpp src/runtime/WidgetStore.hpp)
     target_link_libraries(akpt_layout PUBLIC akpt_core Qt6::Core Qt6::Gui)
+    find_package(Qt6 REQUIRED COMPONENTS Concurrent)
+    add_library(akpt_shortcut STATIC src/manager/LauncherShortcut.cpp src/manager/KdeShortcut.cpp)
+    target_include_directories(akpt_shortcut PUBLIC src)
+    target_link_libraries(akpt_shortcut PUBLIC Qt6::Core Qt6::DBus Qt6::Gui Qt6::Concurrent)
+    function(akpt_add_shortcut target)
+      target_link_libraries(${target} PRIVATE akpt_shortcut)
+      qt_add_resources(${target} launcher_script PREFIX "/" FILES
+        packaging/kwin-launcher/metadata.json packaging/kwin-launcher/contents/code/main.js)
+    endfunction()
     qt_add_executable(akpt-manager
       src/manager/main.cpp src/manager/ManagerBridge.cpp src/manager/PlasmaBanners.cpp src/manager/ManagerBridge.hpp
       src/runtime/ApplicationCatalog.cpp src/runtime/ApplicationCatalog.hpp
       src/runtime/Appearance.cpp src/runtime/Appearance.hpp
       src/runtime/WidgetProvider.cpp src/runtime/WidgetProvider.hpp
       src/runtime/ProviderBridge.cpp src/runtime/ProviderBridge.hpp)
+    akpt_add_shortcut(akpt-manager)
     qt_add_resources(akpt-manager studio_icon PREFIX "/" FILES packaging/org.akpt.Manager.png)
     configure_file(packaging/org.akpt.Manager.png icons/org.akpt.Manager.png COPYONLY)
     # Keep Studio and the runtime on the same renderer and controls.
@@ -97,6 +107,7 @@ if(AKPT_BUILD_GUI)
         qml/InspectorMenu.qml
         qml/PlasmaBannerSettings.qml
         qml/InspectorLayout.qml
+        qml/LauncherShortcutEditor.qml
         qml/InspectorStyle.qml
         qml/InspectorData.qml
         qml/InspectorActions.qml
@@ -132,10 +143,11 @@ if(AKPT_BUILD_GUI)
       endif()
       find_program(AKPT_QMLTESTRUNNER NAMES qmltestrunner-qt6 qmltestrunner6 HINTS "${QT6_INSTALL_PREFIX}/bin")
       if(AKPT_QMLTESTRUNNER)
+        add_test(NAME akpt.shortcut.record COMMAND ${AKPT_QMLTESTRUNNER} -input ${PROJECT_SOURCE_DIR}/tests/tst_launcher_shortcut.qml)
         add_test(NAME akpt.icon.hover COMMAND ${AKPT_QMLTESTRUNNER} -input ${PROJECT_SOURCE_DIR}/tests/tst_iconlight.qml)
         add_test(NAME akpt.status.view COMMAND ${AKPT_QMLTESTRUNNER} -input ${PROJECT_SOURCE_DIR}/tests/tst_statusview.qml)
         add_test(NAME akpt.panel.artwork COMMAND ${AKPT_QMLTESTRUNNER} -input ${PROJECT_SOURCE_DIR}/tests/tst_artwork.qml)
-        set_tests_properties(akpt.icon.hover akpt.status.view akpt.panel.artwork PROPERTIES TIMEOUT 10 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic;DBUS_SESSION_BUS_ADDRESS=disabled:")
+        set_tests_properties(akpt.shortcut.record akpt.icon.hover akpt.status.view akpt.panel.artwork PROPERTIES TIMEOUT 10 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic;DBUS_SESSION_BUS_ADDRESS=disabled:")
       endif()
       add_test(NAME akpt.manager.tasks COMMAND akpt-manager --smoke-test --wide --tasks-preview)
       add_test(NAME akpt.manager.menu COMMAND akpt-manager --smoke-test --wide --menu-preview --grid-preview)
@@ -331,6 +343,13 @@ endif()
 if(TARGET akpt-widget-provider-tests)
   find_program(DBUS_RUN_SESSION dbus-run-session)
   if(DBUS_RUN_SESSION)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(akpt-shortcut-tests tests/test_launcher_shortcut.cpp)
+    akpt_add_shortcut(akpt-shortcut-tests)
+    target_link_libraries(akpt-shortcut-tests PRIVATE Qt6::Test)
+    add_test(NAME akpt.shortcut.bus COMMAND ${DBUS_RUN_SESSION} -- ${CMAKE_COMMAND} -E env
+             AKPT_PRIVATE_SHORTCUT_BUS=1 $<TARGET_FILE:akpt-shortcut-tests>)
+    set_tests_properties(akpt.shortcut.bus PROPERTIES TIMEOUT 20)
     if(TARGET akpt_runtime)
       find_program(AKPT_PYTHON python3)
       find_program(AKPT_GDBUS gdbus)
@@ -344,6 +363,7 @@ if(TARGET akpt-widget-provider-tests)
       add_test(NAME akpt.status.bus COMMAND ${DBUS_RUN_SESSION} -- ${CMAKE_COMMAND} -E env AKPT_PRIVATE_STATUS_BUS=1 $<TARGET_FILE:akpt-status-tests>)
       set_tests_properties(akpt.status.bus PROPERTIES TIMEOUT 10 ENVIRONMENT "DBUS_SYSTEM_BUS_ADDRESS=disabled:")
       add_executable(akpt-session-tests tests/test_session.cpp src/manager/ManagerBridge.cpp src/manager/PlasmaBanners.cpp)
+      akpt_add_shortcut(akpt-session-tests)
       target_link_libraries(akpt-session-tests PRIVATE akpt_runtime)
       add_test(NAME akpt.session.bus COMMAND ${DBUS_RUN_SESSION} -- $<TARGET_FILE:akpt-session-tests>)
       set_tests_properties(akpt.session.bus PROPERTIES TIMEOUT 35 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

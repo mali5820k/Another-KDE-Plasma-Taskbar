@@ -236,11 +236,30 @@ namespaces, Bash, Bubblewrap, Skopeo, bsdtar, jq, flock and GNU coreutils.
 Run as your regular user. The first run downloads an official container
 image and the build dependencies. Allow a few gigabytes per version.
 
+**Build and verify a release**
+
+```sh
+./packaging/release.sh
+```
+
+The script builds the current checkout in clean Fedora 44 test and
+production directories. It uses the CMake project version for the filename,
+then tests the same tarball on Fedora 44 and 45. Set `JOBS` to limit
+parallel compilation. If a build or check fails, the previous release
+stays in place.
+
+After verification, the script replaces `build/akpt-X.Y.Z.tar.gz` and its
+`.sha256` file and removes older numbered AKPT archives and checksums
+in that directory. Move any copies you want to keep elsewhere first.
+The script leaves installed panels, Git and GitHub untouched.
+
+**Check an individual distribution**
+
 ```sh
 ./packaging/check-distribution.sh --list
 ./packaging/check-distribution.sh fedora 45 --prepare
 ./packaging/check-distribution.sh fedora 45
-./packaging/check-distribution.sh fedora 45 --archive build/akpt-1.0.2.tar.gz
+./packaging/check-distribution.sh fedora 45 --archive build/akpt-1.0.3.tar.gz
 ./packaging/check-distribution.sh ubuntu 26.04 --source --cleanup
 ./packaging/check-distribution.sh debian 13 --cleanup
 ```
@@ -248,6 +267,7 @@ image and the build dependencies. Allow a few gigabytes per version.
 | Option | Effect |
 | --- | --- |
 | No option or `--source` | Run clean test and production builds, then check the staged installation. Set `JOBS=2` to limit parallel compilation. |
+| `--package DIR` | Run the source checks and save the staged release as a tarball in an existing empty directory. |
 | `--archive PATH` | Test the exact tarball without recompiling it. Check startup, example layouts, installation, updates and removal. |
 | `--prepare` | Download and set up dependencies without running tests. |
 | `--refresh` | Refresh package metadata and resolve dependencies again using the cached base image. |

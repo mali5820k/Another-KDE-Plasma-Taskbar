@@ -2,6 +2,7 @@
 #pragma once
 #include "config/LayoutFile.hpp"
 #include "manager/PlasmaBanners.hpp"
+#include "manager/LauncherShortcut.hpp"
 #include <QDeadlineTimer>
 #include <QObject>
 #include <QStringList>
@@ -11,6 +12,7 @@
 
 class ManagerBridge final : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QObject* launcherShortcut READ launcherShortcut CONSTANT)
     Q_PROPERTY(QObject* plasmaBanners READ plasmaBanners CONSTANT)
     Q_PROPERTY(QVariantMap taskCounts READ taskCounts NOTIFY taskCountsChanged)
     Q_PROPERTY(QVariantList panels READ panels NOTIFY changed)
@@ -33,6 +35,7 @@ class ManagerBridge final : public QObject {
     Q_PROPERTY(QStringList pendingPanelIds READ pendingPanelIds NOTIFY runtimeChanged)
     Q_PROPERTY(QStringList runtimePanelIds READ runtimePanelIds NOTIFY runtimeChanged)
   public:
+    QObject* launcherShortcut() { return &shortcut_; }
     QObject* plasmaBanners() { return &banners_; }
     explicit ManagerBridge(QObject* parent = nullptr);
     QVariantList panels() const;
@@ -139,6 +142,7 @@ class ManagerBridge final : public QObject {
 
   private:
     PlasmaBanners banners_;
+    LauncherShortcut shortcut_;
     QString countService_;
     quint64 countRequest_{};
     QVariantMap counts_;

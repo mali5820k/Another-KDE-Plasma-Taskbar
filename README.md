@@ -22,7 +22,7 @@ The tray starts with clipboard history (via Klipper), brightness, audio, network
 
 ![Panel Studio with the hierarchy, canvas and inspector](docs/images/studio.png)
 
-[Set up displays](docs/GUIDE.md#show-panels-on-multiple-displays) · [Sync components](docs/GUIDE.md#sync-panels) · [Design a menu](docs/GUIDE.md#edit-the-application-menu) · [Organize the tray](docs/GUIDE.md#system-tray) · [Place incoming alerts](docs/GUIDE.md#notifications-and-screenshots) · [Create a widget](docs/WIDGETS.md)
+[Set up displays](docs/GUIDE.md#show-panels-on-multiple-displays) · [Sync components](docs/GUIDE.md#sync-panels) · [Windows key](#open-the-start-menu-with-the-windows-key) · [Design a menu](docs/GUIDE.md#edit-the-application-menu) · [Organize the tray](docs/GUIDE.md#system-tray) · [Place incoming alerts](docs/GUIDE.md#notifications-and-screenshots) · [Create a widget](docs/WIDGETS.md)
 
 <details>
 <summary>Notifications, sounds and Do Not Disturb</summary>
@@ -70,12 +70,71 @@ You'll need Python 3.9 or newer. Run the installer as your regular user.
 
 - **Binary release (x86-64)** — [Verify and extract](docs/RELEASE-NOTES.md#try-it-out)
   the AKPT archive and open a terminal in the folder containing `usr/`
-  and `install.sh`. This skips compilation. Check the [tested systems and
+  and `install.sh`. [Skip to installation](#install-and-start-at-login).
+  Check the [tested systems and
   runtime requirements](docs/RELEASE-NOTES.md#verification) before downloading.
-- **Source checkout** — The installer looks for a current local build first.
-  If it needs to compile, it prints the [build requirements](#build-and-run)
-  and suggested packages for your distribution. Run `./install.sh --build-deps`
-  to see them ahead of time. You choose which packages to install.
+- **Source checkout or GitHub’s “Source code” download** — [Run the
+  installer](#install-and-start-at-login) from the project folder. It reuses
+  a current build when available. Before compiling, it checks for missing
+  packages on Fedora, Nobara, Debian, Ubuntu, Arch and CachyOS. It shows
+  the exact command and asks before installing anything with `sudo`.
+
+### Source build packages
+
+You can skip this section for a prebuilt archive. If you'd rather install
+dependencies yourself, use the command for your distribution below.
+Only the package manager needs `sudo`. Run AKPT’s scripts as your regular user.
+
+**Fedora and Nobara**
+
+```sh
+sudo dnf install python3 gcc-c++ cmake make \
+  qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland-devel \
+  layer-shell-qt-devel wayland-devel wayland-protocols-devel
+```
+
+If CMake reports a missing `LayerShellQtConfig.cmake`, the package that
+provides it is `layer-shell-qt-devel`. You can run the prebuilt panel with
+the runtime library alone, but compiling it requires the development files.
+
+<details>
+<summary>Arch Linux and CachyOS</summary>
+
+```sh
+sudo pacman -S --needed python base-devel cmake qt6-base qt6-declarative \
+  layer-shell-qt wayland wayland-protocols
+```
+
+</details>
+
+<details>
+<summary>Debian and Ubuntu</summary>
+
+Package versions vary by release. Older LayerShellQt packages can lack
+the panel APIs AKPT needs even with the development files installed.
+Check the [compatibility notes](docs/RELEASE-NOTES.md#verification).
+
+```sh
+sudo apt update
+sudo apt install python3 build-essential cmake qt6-base-dev qt6-declarative-dev \
+  qt6-wayland-dev liblayershellqtinterface-dev libwayland-dev libwayland-bin \
+  wayland-protocols qml6-module-qtquick qml6-module-qtquick-controls \
+  qml6-module-qtquick-dialogs qml6-module-qtquick-layouts qml6-module-qtquick-templates \
+  qml6-module-qtquick-window qml6-module-qtqml qml6-module-qtqml-models \
+  qml6-module-qtqml-workerscript
+```
+
+</details>
+
+With Python 3 installed, `./install.sh --build-deps` prints the suggested
+build packages for your distribution without installing anything.
+
+### Install and start at login
+
+Run this from the extracted binary folder or the source checkout.
+In a running Plasma Wayland session, installation also sets the **Windows
+key (Meta)** to open AKPT if the key is free or opens Plasma’s launcher.
+To keep your current binding, add `--no-start-menu-rebind` to the command.
 
 ```sh
 ./install.sh --autostart
@@ -94,6 +153,48 @@ Run `akpt-manager --version` to check which version is on your path.
 install, leave off `--autostart` to start AKPT manually. You can change
 that later under **Desktop → Displays → Start saved panels at login**.
 [Back up or upgrade an installation](docs/INSTALL.md#upgrade-with-a-backup).
+
+### Open the Start menu with the Windows key
+
+After starting your panel, press **Meta** to toggle the Start menu on
+the display under your pointer. The installer enables the bundled KWin
+script for your account. It leaves unrelated Meta bindings and existing
+AKPT shortcuts alone.
+
+To skip this setup or undo an automatic assignment, run the installer
+again in Plasma. AKPT restores the previous launcher binding if available
+and remembers your opt-out during upgrades.
+
+```sh
+./install.sh --no-start-menu-rebind
+```
+
+Run `./install.sh --start-menu-rebind` to opt back in. Uninstalling also
+releases an automatically assigned key. A newer assignment to another
+action takes priority.
+
+**Prefer another shortcut, or running directly from the archive?**
+
+1. In Panel Studio, choose **Start menu → Layout → Set keyboard shortcut…**.
+2. Press and release the Windows key, or type a combination. If your
+   current launcher intercepts the key, click **Use Meta**.
+3. Click **Save shortcut**. If another action uses the key, Studio names
+   it and asks before you **Reassign** it.
+
+![Start menu settings with Meta ready to save](docs/images/save-key.png)
+
+Studio enables the bundled KWin script and saves the shortcut directly in
+KDE. It works on the display under your pointer. You can change the same
+binding in KDE’s Shortcuts settings.
+
+**Using an older version without the button?** In **System Settings → KWin
+Scripts → Install from File**, choose
+`~/.local/lib/akpt/akpt-launcher.kwinscript`. If you extracted the archive
+without installing it, use `usr/share/akpt/akpt-launcher.kwinscript` inside
+that folder. Enable **Another KDE Plasma Taskbar — Launcher shortcut**,
+click **Apply**, then open **System Settings → Shortcuts**. Search for
+**Open menu at pointer**, assign **Meta** or another shortcut and click **Apply**.
+[Change or remove the shortcut](docs/GUIDE.md#open-the-menu-with-the-windows-key).
 
 ### Check that your taskbars are running
 
@@ -130,26 +231,16 @@ Want to try it without installing anything in your account? Build it in
 the project folder. You'll need a C++23 compiler, CMake 3.22 or newer,
 Qt 6.8 or newer, LayerShellQt 6 and the Wayland client development files.
 
+Install the [source build packages](#source-build-packages) before running CMake.
+
 <details>
-<summary>Packages and optional desktop features</summary>
-
-On Fedora the build packages are `gcc-c++`, `cmake`, `make`,
-`qt6-qtbase-devel`, `qt6-qtdeclarative-devel`, `qt6-qtwayland-devel`,
-`layer-shell-qt-devel`, `wayland-devel` and `wayland-protocols-devel`.
-If CMake can't find LayerShellQt on Fedora or Nobara, install the development
-package with `sudo dnf install layer-shell-qt-devel`. The runtime library
-alone can run AKPT but lacks the headers needed to compile it.
-
-On Debian-based systems, look for `qt6-base-dev`, `qt6-declarative-dev`,
-`qt6-wayland-dev`, `liblayershellqtinterface-dev` and `libwayland-dev`.
-Check the Qt version and install the Qt Wayland platform plugin, LayerShellQt
-shell integration and Qt Quick runtime modules for Controls, Dialogs,
-Layouts, Window and QtQml.Models.
+<summary>Optional desktop features</summary>
 
 Live thumbnails need KWin capture access and the KPipeWire QML plugin.
 You can still pick windows by icon and title without them. Volume controls
 use `wpctl` and `pactl`. Wi-Fi uses NetworkManager and `nmcli`. Bluetooth
-needs BlueZ. Clipboard history comes from Klipper. Studio uses KDE’s
+needs BlueZ. Clipboard history comes from Klipper. On Fedora and Nobara,
+shortcut setup uses `kf6-kconfig` and `plasma-systemsettings`. Studio uses KDE’s
 `kreadconfig6` and `kwriteconfig6` for the optional desktop-wide
 [notification banner position](docs/GUIDE.md#notifications-and-screenshots).
 

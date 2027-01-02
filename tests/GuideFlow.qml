@@ -84,8 +84,16 @@ Timer {
         } else if (scene === "reuse") {
             studio.select("right", "clock");
             inspector.tab = "Reuse";
-        } else if (scene === "start-icon") {
+        } else if (scene === "start-icon" || scene === "record-key" || scene === "save-key") {
             studio.select("left", "menu");
+            const button = find(studio.contentItem, "setLauncherShortcut");
+            if (!button || !button.enabled || !button.visible) {
+                restart();
+                return;
+            }
+            button.clicked();
+            if (scene === "start-icon") button.parent.cancel();
+            if (scene === "save-key") button.parent.selectKey(Qt.Key_Meta);
         } else if (scene === "actions") {
             studio.select("right", "clock");
             studio.append("button");

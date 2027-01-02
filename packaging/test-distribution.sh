@@ -3,7 +3,7 @@
 set -euo pipefail
 usage() {
     cat <<'HELP'
-Usage: packaging/check-distribution.sh DISTRO VERSION [--refresh] [--archive PATH | --source | --prepare] [--cleanup]
+Usage: packaging/check-distribution.sh DISTRO VERSION [--refresh] [--archive PATH | --package DIR | --source | --prepare] [--cleanup]
        packaging/check-distribution.sh /absolute/staging-directory
 
   fedora  NUMBER    e.g. 45
@@ -11,6 +11,7 @@ Usage: packaging/check-distribution.sh DISTRO VERSION [--refresh] [--archive PAT
   debian  NUMBER    e.g. 13
 
 Default: build and test the checkout. --archive tests a prebuilt tarball.
+--package DIR writes a tested build to an empty directory.
 --prepare caches dependencies only. --refresh refreshes package metadata.
 --cleanup alone removes the selected cache without running a check.
 Use --source --cleanup or --archive PATH --cleanup to remove it after testing.
@@ -49,6 +50,13 @@ while (($#)); do
         --refresh) refresh=yes ;;
         --cleanup) cleanup=yes ;;
         --prepare|--source) [[ -z $mode ]] || { usage >&2; exit 2; }; mode=${1#--} ;;
+        --package)
+            [[ $# -ge 2 && -z $mode ]] || { usage >&2; exit 2; }
+            output=$(cd "$origin" && realpath -e -- "$2")
+            [[ -d $output && -z $(ls -A -- "$output") && $output != "$cache/"* ]] ||
+                { echo "Choose an empty directory outside the distro cache." >&2; exit 2; }
+            mode=package
+            shift ;;
         --archive)
             [[ $# -ge 2 && -z $mode ]] || { usage >&2; exit 2; }
             archive=$(cd "$origin" && realpath -e -- "$2")
@@ -181,6 +189,8 @@ for item in CMakeLists.txt LICENSE ExternalLicenses.md install.sh uninstall.sh s
 done
 if [[ $mode == archive ]]; then
     sandbox+=(--ro-bind "$archive" /tmp/release.tar.gz)
+elif [[ $mode == package ]]; then
+    sandbox+=(--bind "$output" /tmp/artifact)
 fi
 "${sandbox[@]}" /bin/bash -eu -s "$mode" <<'INNER'
 ulimit -c 0
@@ -194,7 +204,7 @@ else
     qmake6 -query QT_VERSION
 fi
 python3 tests/installer_discovery.py
-if [[ $1 == source ]]; then
+if [[ $1 != archive ]]; then
     sh packaging/check-distribution.sh /tmp/check
     package=/tmp/check/stage
 else
@@ -219,4 +229,10 @@ else
     done
 fi
 python3 tests/user_install.py "$package"
+if [[ $1 == package ]]; then
+    release=$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' /tmp/check/production/CMakeCache.txt)
+    [[ $release =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+        -czf "/tmp/artifact/akpt-$release.tar.gz" -C "$package" .
+fi
 INNER

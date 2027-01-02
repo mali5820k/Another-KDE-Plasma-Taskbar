@@ -55,7 +55,7 @@ with tempfile.TemporaryDirectory(prefix="akpt-guide-") as home:
     themes = root / "examples/themes"
     themes.mkdir(exist_ok=True)
     layouts = root / "examples/layouts"
-    for key in ("start-icon", "extensions", "reuse", "style", "behavior", "presets", "tray", "banners", "new-panel", "clone", "package",
+    for key in ("start-icon", "record-key", "save-key", "extensions", "reuse", "style", "behavior", "presets", "tray", "banners", "new-panel", "clone", "package",
                 "library", "widget", "actions"):
         scenes[key] = []
     for key in sorted(layouts.glob("*.json")):
@@ -121,7 +121,8 @@ with tempfile.TemporaryDirectory(prefix="akpt-guide-") as home:
             "banners": "365x706+1115+114", "task-hover": "365x750+1115+114",
             "tray": "365x614+1115+114", "style": "365x760+1115+114",
             "behavior": "365x200+1115+114", "presets": "365x308+1115+114",
-            "start-icon": "365x348+1115+114", "reuse": "365x585+1115+114",
+            "start-icon": "365x418+1115+114",
+            "record-key": "365x336+1115+114", "save-key": "365x336+1115+114", "reuse": "365x585+1115+114",
             "package": "610x302+435+314", "library": "644x594+418+168",
             "extensions": "644x594+418+168"
         }

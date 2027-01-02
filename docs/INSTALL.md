@@ -15,6 +15,19 @@ Builds from another checkout, incomplete builds and builds older than source
 edits are skipped. If none qualify, it builds a Release configuration in
 `build/user-install` with tests disabled.
 
+Before compiling on Fedora, Nobara, Debian, Ubuntu, Arch and CachyOS, the
+installer checks the local package database. If any packages are missing,
+it shows the command and asks whether to run it. Enter **y** to continue.
+Only the package manager runs under `sudo`. The installer rechecks the
+packages before starting CMake. CMake still verifies library versions.
+
+Pressing Enter declines and stops the build. Without an interactive terminal,
+the installer prints the missing packages and exits so automation can
+install them separately. Prebuilt archives and completed builds skip this
+check. Other distributions get manual guidance.
+
+- `./install.sh --skip-dependency-check` uses your existing development
+  environment, useful for custom Qt or LayerShellQt installations.
 - `./install.sh --from-source` requests that Release build explicitly.
 - `./install.sh --build-dir PATH` selects a trusted completed build and
   bypasses the freshness checks. Use relative `bin` and `share` destinations.
@@ -24,7 +37,7 @@ edits are skipped. If none qualify, it builds a Release configuration in
   and Qt versions depend on your distribution release.
 
 If the 1.0.1 archive reports `Qt_6.11_PRIVATE_API` on Fedora 45 with Qt
-6.12, [verify and extract 1.0.2](RELEASE-NOTES.md#try-it-out) into a
+6.12, [verify and extract the latest release](RELEASE-NOTES.md#try-it-out) into a
 new folder. Run `./install.sh` there to replace the old binaries.
 
 For a custom LayerShellQt installation, set `LayerShellQt_DIR` to the

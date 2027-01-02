@@ -218,6 +218,7 @@ Timer {
                 check(studioWindow.elementId === "menu", "Click menu tile");
                 const picker = find(studioWindow.contentItem, "startIconChoice");
                 check(picker.visible, "Start icon picker");
+                check(find(studioWindow.contentItem, "setLauncherShortcut").visible, "Launcher shortcut setup");
                 picker.activated(0);
                 check(studioWindow.rootNode.icon === "start-here" && manager.undo(), "Set and undo menu icon");
                 let handle = center("boundary:1");

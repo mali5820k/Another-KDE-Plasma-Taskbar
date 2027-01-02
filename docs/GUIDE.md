@@ -486,6 +486,27 @@ pointer. Press the shortcut again on that display to close it. If several
 panels have Start buttons on one display, the first to register handles the
 shortcut. A display without a Start button ignores it.
 
+Select the Start button in Panel Studio and choose **Layout → Set keyboard
+shortcut…**. Press and release **Meta** (the Windows key) or enter a key
+combination. **Use Meta** works even if another launcher catches the key.
+Press **Esc** to cancel, or **Record again** to try a different key.
+
+| Record a shortcut | Review before saving |
+| --- | --- |
+| ![Studio listening for a key, with Use Meta and Cancel buttons](images/record-key.png) | ![Meta selected and ready to save in Studio](images/save-key.png) |
+
+**Save shortcut** installs and enables the bundled KWin script for your
+account and replaces the launcher’s shortcuts in KDE immediately. If the
+key belongs to another action, review its name and choose **Reassign** or
+**Cancel**. Reassigning removes that key from the other action. Any other
+keys for that action stay in place.
+
+To remove the binding, click **Set keyboard shortcut… → Clear → Clear
+shortcut**. The script stays installed. You can also edit the same action
+in KDE’s Shortcuts settings under **Open menu at pointer**.
+
+**Manual setup for older versions**
+
 1. Open **System Settings → KWin Scripts → Install from File**. Choose
    `build/akpt-launcher.kwinscript` or the copy that `install.sh` places in
    `~/.local/lib/akpt/akpt-launcher.kwinscript`.
@@ -497,8 +518,11 @@ shortcut. A display without a Start button ignores it.
 
 The script reads the pointer position only when triggered. To undo the
 setup, clear the shortcut, restore any previous binding, then disable and
-remove the script under **KWin Scripts**. The AKPT uninstaller leaves
-separately imported KWin scripts and desktop shortcut assignments alone.
+remove the script under **KWin Scripts**. Uninstalling leaves the script and manual assignments in place.
+For [automatic setup](../README.md#open-the-start-menu-with-the-windows-key),
+uninstalling or running `./install.sh --no-start-menu-rebind` in Plasma
+releases the installer-managed Meta binding and restores the previous
+launcher if the key is still available.
 
 ## Edit the application menu
 
